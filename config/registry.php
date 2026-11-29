@@ -101,6 +101,10 @@ return [
 
     'downloads' => [
         'retention_days' => (int) env('DOWNLOAD_RETENTION_DAYS', 400),
+
+        // Rows per pruning transaction: the bound on how long one slice may
+        // hold the database's write lock, which on SQLite is the only one.
+        'prune_slice_rows' => (int) env('DOWNLOAD_PRUNE_SLICE_ROWS', 10000),
     ],
 
     /*

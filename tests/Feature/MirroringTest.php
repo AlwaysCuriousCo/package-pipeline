@@ -433,6 +433,67 @@ class MirroringTest extends TestCase
         $this->assertSame('v6.0.0', $versions[0]['version']);
     }
 
+    public function test_a_stale_document_is_served_as_held_and_refreshed_behind_the_response(): void
+    {
+        $repository = $this->mirroring();
+
+        $payload = json_encode($this->upstreamDocument(), JSON_THROW_ON_ERROR);
+
+        $mirrored = MirroredPackage::factory()->stale()->create([
+            'upstream_id' => $repository->upstreams->first()?->getKey(),
+            'name' => 'symfony/console',
+            'is_dev' => false,
+            'payload' => $payload,
+            'digest' => hash('xxh128', $payload),
+        ]);
+
+        $newer = $this->upstreamDocument();
+        $newer['packages']['symfony/console'][0]['version'] = 'v7.0.0';
+        $newer['packages']['symfony/console'][0]['version_normalized'] = '7.0.0.0';
+
+        $this->fakeUpstream([
+            'upstream.test/p2/symfony/console.json' => Http::response($newer),
+        ]);
+
+        // The response is built from the held copy: nobody waits on an
+        // upstream for a document this registry already has.
+        $versions = $this->versionsOf($this->getJson('/p2/symfony/console.json')->assertOk());
+
+        $this->assertSame('v6.0.0', $versions[0]['version']);
+
+        // The refresh ran behind the response (inline here, on the sync
+        // queue): the row is fresh again and holds the upstream's new
+        // document, so the next request serves it.
+        $this->assertTrue($mirrored->refresh()->isFresh());
+
+        $versions = $this->versionsOf($this->getJson('/p2/symfony/console.json')->assertOk());
+
+        $this->assertSame('v7.0.0', $versions[0]['version']);
+    }
+
+    public function test_a_stale_absence_is_refreshed_on_the_request_rather_than_behind_it(): void
+    {
+        $repository = $this->mirroring();
+
+        // The upstream said no ten days ago; somebody has published the
+        // package since. The person hitting a stale 404 is usually the one
+        // who just published, so this is the one staleness worth a blocking
+        // round trip: the request asks now and answers with the package.
+        MirroredPackage::factory()->missing()->stale()->create([
+            'upstream_id' => $repository->upstreams->first()?->getKey(),
+            'name' => 'symfony/console',
+            'is_dev' => false,
+        ]);
+
+        $this->fakeUpstream([
+            'upstream.test/p2/symfony/console.json' => Http::response($this->upstreamDocument()),
+        ]);
+
+        $versions = $this->versionsOf($this->getJson('/p2/symfony/console.json')->assertOk());
+
+        $this->assertSame('v6.0.0', $versions[0]['version']);
+    }
+
     public function test_a_missing_package_is_remembered_rather_than_asked_about_twice(): void
     {
         $this->mirroring();
@@ -1109,6 +1170,11 @@ class MirroringTest extends TestCase
 
         $this->fakeUpstream(['upstream.test/p2/symfony/console.json' => Http::response($next)]);
 
+        // The stale copy answers the first request; the refresh it queued
+        // runs behind the response (inline here, on the sync queue), so the
+        // merged document is what the next request serves.
+        $this->getJson('/p2/symfony/console.json')->assertOk();
+
         $versions = collect($this->versionsOf($this->getJson('/p2/symfony/console.json')->assertOk()))->keyBy('version');
 
         $this->assertTrue($versions->has('v7.0.0'));
@@ -1137,6 +1203,11 @@ class MirroringTest extends TestCase
         $this->fakeUpstream(['upstream.test/p2/symfony/console.json' => Http::response($retagged)]);
 
         $this->artisan('mirror:forget', ['package' => 'symfony/console', 'version' => '6.0.0'])->assertSuccessful();
+
+        // The forgotten release is gone from the very next response — the
+        // stored document was cut, and that is what the stale-serving first
+        // request answers with while the upstream is re-read behind it.
+        $this->getJson('/p2/symfony/console.json')->assertOk();
 
         $versions = $this->versionsOf($this->getJson('/p2/symfony/console.json')->assertOk());
 
@@ -1320,6 +1391,10 @@ class MirroringTest extends TestCase
         // The upstream re-tags 2.1.0; the operator forgets the pinned copy to take it.
         $index = $retagged;
         $this->artisan('mirror:forget', ['package' => 'livewire/flux-pro', 'version' => '2.1.0'])->assertSuccessful();
+
+        // First request serves the cut document and re-reads the index
+        // behind the response; the next one has the upstream's re-tag.
+        $this->getJson('/p2/livewire/flux-pro.json')->assertOk();
 
         $versions = $this->versionsOf($this->getJson('/p2/livewire/flux-pro.json')->assertOk(), 'livewire/flux-pro');
 

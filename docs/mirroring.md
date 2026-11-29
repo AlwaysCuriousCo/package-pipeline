@@ -280,9 +280,20 @@ package answers `304` with no body. So the metadata TTL trades staleness
 against a round trip, not against bandwidth — an hour is well inside how long a
 new release takes to propagate through Composer's own caches anyway.
 
+The revalidation happens **behind the response**, not in front of it. A
+request that finds a held document past its TTL is answered from that
+document as it stands, and the upstream round trip is queued for the worker —
+so no build ever waits on an upstream for a package this registry already
+holds, and an upstream being slow slows nobody. What that trades away is
+bounded: a document can be served one refresh older than the TTL promised,
+on top of the staleness the TTL already accepted.
+
 The missing TTL is much shorter because a package published a minute ago is
 exactly the one somebody is waiting on. It cannot be zero: a typo in a
 `composer.json` would then cost an upstream request on every resolve, forever.
+A cached absence is also the one thing still revalidated *on* the request
+rather than behind it, for the same reason — the person hitting a stale 404
+is usually the one who just published the package.
 
 None of this is per request. A `composer update` of a few hundred dependencies
 against a warm cache makes **no** outbound requests at all.

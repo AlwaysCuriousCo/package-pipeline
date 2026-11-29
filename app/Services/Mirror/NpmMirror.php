@@ -134,6 +134,20 @@ class NpmMirror
     }
 
     /**
+     * Refresh one stale packument off the request path.
+     *
+     * @see RefreshMirroredDocument
+     */
+    public function refreshStale(Upstream $upstream, string $name): void
+    {
+        $this->documents->refreshStale(
+            $upstream,
+            $name,
+            fn (?MirroredPackage $cached): array => $this->fetch($upstream, $name, $cached),
+        );
+    }
+
+    /**
      * The bytes to serve for one mirrored packument: the upstream document
      * with every verifiable tarball pointed back here, cached under the same
      * supersede-not-invalidate discipline as every rendered payload.
@@ -174,7 +188,7 @@ class NpmMirror
     {
         $name = (string) $mirrored->name;
 
-        $document = json_decode((string) $mirrored->payload, true);
+        $document = json_decode((string) $mirrored->payload(), true);
         $document = is_array($document) ? $document : [];
 
         $versions = [];

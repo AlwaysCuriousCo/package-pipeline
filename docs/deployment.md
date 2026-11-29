@@ -243,6 +243,52 @@ everything working.
 Scheduler locking**. It is worth checking on a deployment nobody has looked at
 in a while, because nothing else will ever mention it.
 
+## Make the per-request boot cheap
+
+A `composer update` against this registry is hundreds of small requests, and
+each one re-boots the framework unless production is told not to. The app's
+own work per metadata request is a handful of indexed queries; on an untuned
+deployment the boot outweighs it many times over. Two things close most of
+that gap, and both belong in the deploy script, after `composer install` and
+before the server starts taking traffic:
+
+```
+php artisan optimize
+php artisan filament:optimize
+```
+
+`optimize` caches config, routes and events; `filament:optimize` caches the
+panel's components and Blade icons. Both caches are stale the moment the code
+changes, which is why they are rebuilt by the deploy rather than ever being
+run by hand. (On Laravel Cloud, the platform runs its own optimize — see the
+README's note about not running `optimize:clear` there.)
+
+The other half is opcache. The PHP that serves this app should run with:
+
+```
+opcache.enable=1
+opcache.validate_timestamps=0
+```
+
+`validate_timestamps=0` stops PHP stat-ing every source file on every request
+to see whether it changed; in exchange, a deploy must restart PHP-FPM (or
+reload the Octane/FrankenPHP workers) to pick up new code — which a deploy
+script that replaces code should be doing anyway. Installing dependencies with
+`composer install --classmap-authoritative --no-dev` on the same reasoning
+lets the autoloader skip the filesystem entirely.
+
+### Staying on SQLite under load
+
+The SQLite connection now ships with `journal_mode=wal`,
+`busy_timeout=5000` and `synchronous=normal`. WAL lets readers proceed while
+the single writer writes, and the busy timeout makes a second writer wait its
+turn instead of failing with `SQLITE_BUSY` — which matters here because the
+queue worker, the scheduler's locks, download recording and the cache store
+all share the one file on the shipped defaults. These are connection settings,
+not file settings: nothing to migrate, and `DB_BUSY_TIMEOUT`,
+`DB_JOURNAL_MODE` and `DB_SYNCHRONOUS` override them if a deployment knows
+better.
+
 ## The worker and the scheduler need a supervisor
 
 Both are long-running foreground processes, and **neither restarts itself**.

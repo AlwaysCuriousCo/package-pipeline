@@ -181,6 +181,32 @@ class DownloadStatsTest extends TestCase
         $this->assertSame(4, $version->fresh()->total_downloads);
     }
 
+    public function test_pruning_sweeps_the_whole_backlog_in_slices(): void
+    {
+        $version = $this->package->versions()->sole();
+
+        // Slices of two against five stale rows across distinct seconds, so
+        // the sweep has to loop — the lock-budget bound it exists for — and
+        // the per-slice tally has to add up to the same total one big
+        // transaction produced.
+        config(['registry.downloads.prune_slice_rows' => 2]);
+
+        foreach ([-500, -480, -460, -440, -420, -1] as $days) {
+            Download::create([
+                'package_id' => $this->package->id,
+                'package_version_id' => $version->id,
+                'version' => 'v1.0.0',
+                'created_at' => now()->addDays($days),
+            ]);
+        }
+
+        $this->artisan('downloads:prune')->assertSuccessful();
+
+        $this->assertSame(1, Download::query()->count());
+        $this->assertSame(5, (int) $this->package->fresh()->pruned_downloads);
+        $this->assertSame(5, (int) $version->fresh()->pruned_downloads);
+    }
+
     public function test_pruning_downloads_can_be_turned_off_and_previewed(): void
     {
         Download::create([

@@ -492,6 +492,9 @@ class Repository extends Model
 
         return $this->packages()
             ->withPage()
+            // pageUrl() reaches each package's serving repository; loaded
+            // here as one query instead of lazily, one per listed package.
+            ->with('composerRepository')
             ->orderBy('name')
             // Qualified, unlike the `hasMany` this used to be: the relation
             // joins the serving pivot, and an unqualified column list would
