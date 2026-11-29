@@ -24,6 +24,11 @@
 /storage/*.key
 /storage/pail
 /vendor
+/frankenphp
+/rr
+.rr.yaml
+caddy
+frankenphp-worker.php
 _ide_helper.php
 Homestead.json
 Homestead.yaml

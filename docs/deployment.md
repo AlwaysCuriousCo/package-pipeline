@@ -277,6 +277,47 @@ script that replaces code should be doing anyway. Installing dependencies with
 `composer install --classmap-authoritative --no-dev` on the same reasoning
 lets the autoloader skip the filesystem entirely.
 
+### Octane: boot once instead of per request
+
+Even a cached, opcached boot is work done a few hundred times per `composer
+update`. [Laravel Octane](https://laravel.com/docs/octane) is installed and
+configured; it boots the application once per worker and keeps it in memory,
+which takes the framework almost entirely out of the per-request cost. It is
+opt-in — PHP-FPM keeps working exactly as before — but it is the single
+largest latency win available to this app, precisely because the protocol
+endpoints are many small requests whose own work is a handful of indexed
+queries.
+
+The configured server is FrankenPHP, which is Caddy underneath — the same
+server the on-demand TLS endpoint (`/tls/ask`) was built for, so one process
+can terminate TLS, issue per-repository certificates and run the workers:
+
+```
+php artisan octane:start --host=0.0.0.0 --port=8000
+```
+
+The first run offers to download the `frankenphp` binary next to the app
+(gitignored). Supervise it like the queue worker — same systemd/Supervisor
+shape as below, `ExecStart` swapped for the line above — and on every deploy
+run `php artisan octane:reload` so the workers pick up the new code; with
+`opcache.validate_timestamps=0` nothing else will tell them.
+
+One sharp edge on that download: the static binary embeds its own PHP, on
+FrankenPHP's schedule rather than yours. The day after a new PHP minor ships,
+`latest` serves it — workers can then die during boot before serving a single
+request ("has not reached frankenphp_handle_request") while framework code
+catches up with the new version. If that happens, pin the newest FrankenPHP
+release whose embedded PHP matches what this app runs elsewhere, by fetching
+that release's binary from GitHub instead of accepting the download prompt.
+
+Worker mode keeps the app in memory between requests, so request state must
+not outlive its request. This app holds none: the one request-scoped service
+(`ActingCredential`, and the activity-log causer it sets) is bound `scoped()`,
+which Octane flushes between requests, and nothing in `app/` keeps mutable
+static state. Anything added later should follow the same rule — bind
+request-state `scoped()`, never `singleton()`, and it needs no Octane-specific
+handling.
+
 ### Staying on SQLite under load
 
 The SQLite connection now ships with `journal_mode=wal`,
