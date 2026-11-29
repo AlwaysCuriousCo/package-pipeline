@@ -15,6 +15,7 @@ use App\Services\ArchiveStore;
 use App\Services\CreatePypiFile;
 use App\Services\Mirror\PypiMirror;
 use App\Support\PypiName;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -46,6 +47,18 @@ class PypiRegistryController extends Controller
      */
     private const FILENAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._+!-]*$/';
 
+    /**
+     * Bumped whenever the rendered page changes shape; folded into the ETag
+     * and the anchor-cache key so a deploy supersedes every entry.
+     */
+    private const PAYLOAD_REVISION = 1;
+
+    /**
+     * The Last-Modified floor — when PAYLOAD_REVISION last moved, for the
+     * client that revalidates by date alone. @see ComposerRepositoryController
+     */
+    private const REVISION_EPOCH = '2026-11-29T00:00:00Z';
+
     public function __construct(
         private readonly ArchiveStore $archives,
         private readonly PypiMirror $mirror,
@@ -75,6 +88,12 @@ class PypiRegistryController extends Controller
      * One project's page: every file of every version, each href carrying the
      * sha256 pip verifies the download against, oldest release first as the
      * spec's examples have it.
+     *
+     * Conditional, in the Composer surface's shape: one aggregate over the
+     * version rows decides the validators (pip's HTTP cache revalidates with
+     * them), a 304 skips hydrating every version's metadata, and the built
+     * anchors are cached under the ETag they were cut from — superseded,
+     * never invalidated.
      */
     public function project(Request $request, string $name): Response
     {
@@ -91,24 +110,70 @@ class PypiRegistryController extends Controller
             return $this->mirroredProject($request, $repository, $name);
         }
 
-        $anchors = [];
+        $state = (array) $record->versions()
+            ->toBase()
+            ->selectRaw('count(*) as version_count, max(updated_at) as changed_at, coalesce(max(id), 0) as newest_id')
+            ->first();
 
-        foreach ($record->versions()->orderedByVersion('asc')->get() as $version) {
-            foreach ($this->files($version) as $file) {
-                $href = $repository->url("/pypi/files/{$record->name}/{$version->version}/{$file['filename']}")
-                    .'#sha256='.$file['sha256'];
+        $etag = hash('xxh128', implode('|', [
+            self::PAYLOAD_REVISION,
+            $repository->url('/pypi/'),
+            $record->getKey(),
+            $record->updated_at?->getTimestamp() ?? 0,
+            (string) $record->name,
+            (int) ($state['version_count'] ?? 0),
+            (string) ($state['changed_at'] ?? ''),
+            (int) ($state['newest_id'] ?? 0),
+        ]));
 
-                $requires = isset($file['requires_python']) && is_string($file['requires_python'])
-                    ? ' data-requires-python="'.e($file['requires_python']).'"'
-                    : '';
+        $response = $this->page("Links for {$record->name}", []);
 
-                $anchors[] = '<a href="'.e($href).'"'.$requires.'>'.e($file['filename']).'</a>';
+        $changed = $state['changed_at'] ?? null;
+
+        $response->setLastModified(max(array_filter([
+            CarbonImmutable::parse(self::REVISION_EPOCH),
+            $record->updated_at,
+            $repository->updated_at,
+            is_string($changed) ? CarbonImmutable::parse($changed) : null,
+        ])));
+        $response->setEtag($etag, weak: true);
+
+        // Settled before any version row is hydrated: a 304 is the whole
+        // answer, and it cost the one aggregate above.
+        if ($response->isNotModified($request)) {
+            return $response;
+        }
+
+        $key = 'pypi:project:'.$record->getKey().":{$etag}";
+
+        $anchors = cache()->get($key);
+
+        if (! is_array($anchors)) {
+            $anchors = [];
+
+            foreach ($record->versions()->orderedByVersion('asc')->get() as $version) {
+                foreach ($this->files($version) as $file) {
+                    $href = $repository->url("/pypi/files/{$record->name}/{$version->version}/{$file['filename']}")
+                        .'#sha256='.$file['sha256'];
+
+                    $requires = isset($file['requires_python']) && is_string($file['requires_python'])
+                        ? ' data-requires-python="'.e($file['requires_python']).'"'
+                        : '';
+
+                    $anchors[] = '<a href="'.e($href).'"'.$requires.'>'.e($file['filename']).'</a>';
+                }
+            }
+
+            if (strlen(implode('', $anchors)) <= (int) config('registry.metadata_cache.max_kilobytes') * 1024) {
+                cache()->put($key, $anchors, now()->addDays((int) config('registry.metadata_cache.days')));
             }
         }
 
+        $anchors = array_values(array_map(strval(...), $anchors));
+
         abort_if($anchors === [], 404, "Project {$record->name} has no published files.");
 
-        return $this->page("Links for {$record->name}", $anchors);
+        return $response->setContent($this->html("Links for {$record->name}", $anchors));
     }
 
     /**
@@ -271,19 +336,28 @@ class PypiRegistryController extends Controller
      */
     private function page(string $title, array $anchors): Response
     {
-        $body = '<!DOCTYPE html><html><head>'
-            .'<meta name="pypi:repository-version" content="1.0">'
-            .'<title>'.e($title).'</title></head><body>'
-            .implode('', array_map(fn (string $anchor): string => $anchor.'<br>', $anchors))
-            .'</body></html>';
-
-        return response($body, 200, [
+        return response($this->html($title, $anchors), 200, [
             'Content-Type' => 'text/html; charset=utf-8',
             // Private for the reason every Composer response is: what this
             // URL answers depends on who asked.
             'Cache-Control' => 'private, no-cache',
             'Vary' => 'Authorization',
         ]);
+    }
+
+    /**
+     * The PEP 503 page body alone — for the conditional endpoints, which
+     * decide their validators (and often answer 304) before building one.
+     *
+     * @param  list<string>  $anchors
+     */
+    private function html(string $title, array $anchors): string
+    {
+        return '<!DOCTYPE html><html><head>'
+            .'<meta name="pypi:repository-version" content="1.0">'
+            .'<title>'.e($title).'</title></head><body>'
+            .implode('', array_map(fn (string $anchor): string => $anchor.'<br>', $anchors))
+            .'</body></html>';
     }
 
     /**
@@ -330,13 +404,33 @@ class PypiRegistryController extends Controller
             ? $this->mirror->project($repository, $name)
             : null;
 
-        $anchors = $mirrored instanceof MirroredPackage
-            ? $this->mirror->anchors($repository, $mirrored)
-            : [];
+        abort_unless($mirrored instanceof MirroredPackage, 404, "Project {$name} is not served by this index.");
+
+        // Conditional on the digest of the upstream bytes, as every mirrored
+        // endpoint now is: a 304 skips building the anchors entirely.
+        $response = $this->page("Links for {$name}", []);
+
+        $response->setLastModified(max(array_filter([
+            CarbonImmutable::parse(self::REVISION_EPOCH),
+            $mirrored->changed_at,
+            $repository->updated_at,
+        ])));
+        $response->setEtag(hash('xxh128', implode('|', [
+            self::PAYLOAD_REVISION,
+            $repository->url('/pypi/'),
+            (string) $mirrored->name,
+            (string) $mirrored->digest,
+        ])), weak: true);
+
+        if ($response->isNotModified($request)) {
+            return $response;
+        }
+
+        $anchors = $this->mirror->anchors($repository, $mirrored);
 
         abort_if($anchors === [], 404, "Project {$name} is not served by this index.");
 
-        return $this->page("Links for {$name}", $anchors);
+        return $response->setContent($this->html("Links for {$name}", $anchors));
     }
 
     /**

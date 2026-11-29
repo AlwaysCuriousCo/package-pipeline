@@ -126,6 +126,31 @@ class PypiRegistryTest extends TestCase
         $this->get('/pypi/files/widgets/1.0.0/widgets-1.0.0-py3-none-any.whl')->assertOk();
     }
 
+    public function test_the_project_page_answers_304_to_the_validators_it_served(): void
+    {
+        $this->withToken($this->writeToken())
+            ->post('/pypi/legacy', $this->uploadFields('widgets', '1.0.0', 'widgets-1.0.0.tar.gz', 'sdist-bytes'))
+            ->assertCreated();
+
+        $first = $this->get('/pypi/simple/widgets/')->assertOk();
+
+        $etag = (string) $first->headers->get('ETag');
+
+        $this->assertNotSame('', $etag);
+
+        $this->get('/pypi/simple/widgets/', ['If-None-Match' => $etag])->assertStatus(304);
+
+        // A new file moves the validators, so the held copy stops 304ing.
+        $this->withToken($this->writeToken())
+            ->post('/pypi/legacy', $this->uploadFields('widgets', '1.1.0', 'widgets-1.1.0.tar.gz', 'newer-bytes'))
+            ->assertCreated();
+
+        $second = $this->get('/pypi/simple/widgets/', ['If-None-Match' => $etag])->assertOk();
+
+        $this->assertNotSame($etag, (string) $second->headers->get('ETag'));
+        $this->assertStringContainsString('widgets-1.1.0.tar.gz</a>', (string) $second->getContent());
+    }
+
     public function test_the_index_root_lists_served_projects(): void
     {
         $this->withToken($this->writeToken())
