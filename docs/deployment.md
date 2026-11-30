@@ -280,15 +280,23 @@ lets the autoloader skip the filesystem entirely.
 ### Octane: boot once instead of per request
 
 Even a cached, opcached boot is work done a few hundred times per `composer
-update`. [Laravel Octane](https://laravel.com/docs/octane) is installed and
-configured; it boots the application once per worker and keeps it in memory,
-which takes the framework almost entirely out of the per-request cost. It is
-opt-in — PHP-FPM keeps working exactly as before — but it is the single
-largest latency win available to this app, precisely because the protocol
-endpoints are many small requests whose own work is a handful of indexed
-queries.
+update`. [Laravel Octane](https://laravel.com/docs/octane) boots the
+application once per worker and keeps it in memory, which takes the framework
+almost entirely out of the per-request cost. It is not required — PHP-FPM
+keeps working exactly as before, and hosts that cannot run a long-lived PHP
+process (shared hosting, serverless) simply skip this section — but it is the
+single largest latency win available to this app, precisely because the
+protocol endpoints are many small requests whose own work is a handful of
+indexed queries.
 
-The configured server is FrankenPHP, which is Caddy underneath — the same
+It is opt-in at install time too (`composer.json` only suggests it):
+
+```
+composer require laravel/octane
+php artisan octane:install --server=frankenphp
+```
+
+FrankenPHP is the right server here because it is Caddy underneath — the same
 server the on-demand TLS endpoint (`/tls/ask`) was built for, so one process
 can terminate TLS, issue per-repository certificates and run the workers:
 
