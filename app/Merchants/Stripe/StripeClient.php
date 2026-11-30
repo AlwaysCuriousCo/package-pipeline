@@ -8,7 +8,6 @@ use App\Enums\SubscriptionStatus;
 use App\Merchants\MerchantClient;
 use App\Merchants\UnsupportedMerchantException;
 use App\Merchants\Values\CheckoutRequest;
-use App\Merchants\Values\CheckoutSession;
 use App\Merchants\Values\NormalisedEvent;
 use App\Merchants\Values\RemoteInvoice;
 use App\Merchants\Values\RemoteRefund;
@@ -156,7 +155,7 @@ class StripeClient implements MerchantClient
         return $this->stripe->customers->create($payload)->id;
     }
 
-    public function startCheckout(CheckoutRequest $request): CheckoutSession
+    public function startCheckout(CheckoutRequest $request): string
     {
         $customerId = $this->ensureCustomer($request->customer);
         $priceId = $this->syncPrice($request->price);
@@ -165,13 +164,14 @@ class StripeClient implements MerchantClient
         $payload = [
             'customer' => $customerId,
             'mode' => $request->price->interval->recurring() ? 'subscription' : 'payment',
-            'line_items' => [['price' => $priceId, 'quantity' => $request->quantity]],
+            'line_items' => [['price' => $priceId, 'quantity' => 1]],
             'success_url' => $request->successUrl,
             'cancel_url' => $request->cancelUrl,
             // Promotion codes are authored in the Stripe dashboard; the
             // checkout page offers the field and validates the code, so this
             // app never keeps a coupon table of its own.
             'allow_promotion_codes' => true,
+            'tax_id_collection' => ['enabled' => true],
             'metadata' => [
                 'billing_customer_id' => (string) $request->customer->getKey(),
                 'plan_id' => (string) $plan->getKey(),
@@ -182,10 +182,6 @@ class StripeClient implements MerchantClient
         if ($request->collectTax) {
             $payload['automatic_tax'] = ['enabled' => true];
             $payload['customer_update'] = ['address' => 'auto', 'name' => 'auto'];
-        }
-
-        if ($request->collectBusinessDetails) {
-            $payload['tax_id_collection'] = ['enabled' => true];
         }
 
         if ($request->price->interval->recurring()) {
@@ -201,7 +197,8 @@ class StripeClient implements MerchantClient
 
         $session = $this->stripe->checkout->sessions->create($payload);
 
-        return new CheckoutSession($session->id, $session->url);
+        return $session->url
+            ?? throw new UnsupportedMerchantException('Stripe opened a checkout session without a URL to send the buyer to.');
     }
 
     public function portalUrl(BillingCustomer $customer, string $returnUrl): string
@@ -216,23 +213,6 @@ class StripeClient implements MerchantClient
             'customer' => $customer->merchant_customer_id,
             'return_url' => $returnUrl,
         ])->url;
-    }
-
-    public function changePrice(Subscription $subscription, PlanPrice $price): void
-    {
-        $externalId = $this->subscriptionExternalId($subscription);
-        $priceId = $this->syncPrice($price);
-
-        $remote = $this->stripe->subscriptions->retrieve($externalId);
-
-        $this->stripe->subscriptions->update($externalId, [
-            'items' => [[
-                'id' => $remote->items->data[0]->id,
-                'price' => $priceId,
-                'quantity' => $subscription->quantity,
-            ]],
-            'proration_behavior' => 'create_prorations',
-        ]);
     }
 
     public function cancel(Subscription $subscription, bool $immediately): void
@@ -253,22 +233,6 @@ class StripeClient implements MerchantClient
         return $this->normaliseSubscription(
             $this->stripe->subscriptions->retrieve($externalId, ['expand' => ['discounts']]),
         );
-    }
-
-    public function fetchInvoices(BillingCustomer $customer): iterable
-    {
-        if ($customer->merchant_customer_id === null) {
-            return;
-        }
-
-        $invoices = $this->stripe->invoices->all([
-            'customer' => $customer->merchant_customer_id,
-            'limit' => 100,
-        ]);
-
-        foreach ($invoices->autoPagingIterator() as $invoice) {
-            yield $this->normaliseInvoice($invoice);
-        }
     }
 
     public function verifySignature(Request $request): NormalisedEvent
@@ -430,7 +394,6 @@ class StripeClient implements MerchantClient
             externalId: $remote->id,
             customerExternalId: (string) $remote->customer,
             status: $this->status($remote->status),
-            priceExternalId: $item?->price?->id,
             quantity: (int) ($item->quantity ?? 1),
             trialEndsAt: $this->time($remote->trial_end ?? null),
             currentPeriodStart: $this->time($periodStart),
@@ -463,7 +426,6 @@ class StripeClient implements MerchantClient
             pdfUrl: $remote->invoice_pdf ?? null,
             issuedAt: $this->time($remote->created ?? null),
             paidAt: $this->time($remote->status_transitions->paid_at ?? null),
-            refundedAt: null,
         );
     }
 

@@ -25,12 +25,4 @@ readonly class LicenseUsage
         public int $packages,
         public int $versions,
     ) {}
-
-    /**
-     * What to call this in a listing, including the case that has no name.
-     */
-    public function label(): string
-    {
-        return $this->license ?? 'Not declared';
-    }
 }

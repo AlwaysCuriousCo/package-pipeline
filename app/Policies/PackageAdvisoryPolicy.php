@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Policies;
 
 use App\Models\PackageAdvisory;
-use Illuminate\Auth\Access\HandlesAuthorization;
 use Illuminate\Foundation\Auth\User as AuthUser;
 
 /**
@@ -25,8 +24,6 @@ use Illuminate\Foundation\Auth\User as AuthUser;
  */
 class PackageAdvisoryPolicy
 {
-    use HandlesAuthorization;
-
     public function viewAny(AuthUser $authUser): bool
     {
         return $authUser->can('View:Package');

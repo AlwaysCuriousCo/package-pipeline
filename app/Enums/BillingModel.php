@@ -45,24 +45,4 @@ enum BillingModel: string implements HasDescription, HasLabel
             self::OneTimeWithUpdates => 'Billed once. The customer keeps every version released during the updates window, permanently, and stops receiving new ones when it closes.',
         };
     }
-
-    /**
-     * Whether a plan on this model has a renewal date at all. A one-time
-     * purchase has an updates window that closes and nothing that renews, so
-     * the reconciler has no remote subscription to re-pull and the dunning
-     * settings on the plan mean nothing.
-     */
-    public function renews(): bool
-    {
-        return $this === self::Recurring;
-    }
-
-    /**
-     * Whether the plan's updates window is the thing that decides how long
-     * access to *new* releases lasts — as opposed to the billing period.
-     */
-    public function hasUpdatesWindow(): bool
-    {
-        return $this === self::OneTimeWithUpdates;
-    }
 }

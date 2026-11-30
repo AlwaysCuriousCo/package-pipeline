@@ -7,14 +7,12 @@ system — is implementing one interface.
 ## The shape
 
 The same pattern as the VCS source drivers (`app/Sources`): one contract,
-one implementation per provider, an enum that is the registry of drivers,
-and a stub that refuses loudly for cases declared ahead of their
-implementations.
+one implementation per provider, and an enum that is the registry of
+drivers.
 
 ```
 app/Merchants/
   MerchantClient.php          the contract
-  StubClient.php              throws from every method
   Stripe/StripeClient.php     implemented
   Manual/ManualClient.php     implemented — the merchant with nobody behind it
   Values/                     the canonical vocabulary drivers translate into
@@ -28,9 +26,9 @@ contract needs the conversation, not a Stripe-shaped workaround.
 ## Adding a driver
 
 1. **Add the enum case** in `app/Enums/MerchantProvider.php` and answer its
-   capability methods (`supportsHostedCheckout()`, `supportsPortal()`,
-   `supportsTax()`, `receivesWebhooks()`). Point `client()` at your class —
-   or at `new StubClient($this)` to land the case before the driver.
+   capability methods (`supportsPortal()`, `supportsTax()`,
+   `receivesWebhooks()`). Point `client()` at your class — the match is
+   exhaustive, so a case cannot land before its driver does.
 2. **Implement `MerchantClient`** (`app/Merchants/MerchantClient.php`).
    The rules that matter:
    - *Translate everything.* Nothing outside your driver may learn your
@@ -59,7 +57,7 @@ contract needs the conversation, not a Stripe-shaped workaround.
 
 Entitlement projection, lapse behaviours, version ceilings, grace windows,
 the reconciler (`fetchSubscription` is all it asks of you), invoice
-mirroring (`invoiceFromPayload`/`fetchInvoices`), the customer area, the
+mirroring (`invoiceFromPayload`), the customer area, the
 panel resources, and the notification set. A driver is a translator, not a
 billing system.
 

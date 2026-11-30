@@ -18,7 +18,6 @@ final readonly class RemoteSubscription
         public string $externalId,
         public string $customerExternalId,
         public SubscriptionStatus $status,
-        public ?string $priceExternalId,
         public int $quantity,
         public ?CarbonImmutable $trialEndsAt,
         public ?CarbonImmutable $currentPeriodStart,

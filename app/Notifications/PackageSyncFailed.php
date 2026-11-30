@@ -3,20 +3,14 @@
 namespace App\Notifications;
 
 use App\Enums\WebhookEvent;
-use App\Filament\Resources\Packages\PackageResource;
 use App\Models\Package;
 use App\Notifications\Concerns\AboutOnePackage;
-use App\Notifications\Concerns\AnnouncedByMail;
+use App\Notifications\Concerns\AnnouncedOnEveryChannel;
 use App\Notifications\Concerns\RoutedByAdminNotifier;
 use App\Notifications\Contracts\SendsWebhook;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
-use Illuminate\Notifications\Slack\BlockKit\Blocks\ContextBlock;
-use Illuminate\Notifications\Slack\BlockKit\Blocks\SectionBlock;
-use Illuminate\Notifications\Slack\SlackMessage;
 use Illuminate\Support\Str;
 
 /**
@@ -29,7 +23,7 @@ use Illuminate\Support\Str;
  */
 class PackageSyncFailed extends Notification implements SendsWebhook, ShouldQueue
 {
-    use AboutOnePackage, AnnouncedByMail, Queueable, RoutedByAdminNotifier;
+    use AboutOnePackage, AnnouncedOnEveryChannel, Queueable, RoutedByAdminNotifier;
 
     /**
      * How much of a provider's error a receiver is sent.
@@ -77,32 +71,9 @@ class PackageSyncFailed extends Notification implements SendsWebhook, ShouldQueu
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    public function toDatabase(object $notifiable): array
+    protected function icon(): string
     {
-        return FilamentNotification::make()
-            ->danger()
-            ->icon('heroicon-o-exclamation-triangle')
-            ->title($this->title())
-            ->body($this->body())
-            ->actions([
-                Action::make('view')
-                    ->label('View package')
-                    ->url(PackageResource::getUrl('view', ['record' => $this->package]))
-                    ->markAsRead(),
-            ])
-            ->getDatabaseMessage();
-    }
-
-    public function toSlack(object $notifiable): SlackMessage
-    {
-        return (new SlackMessage)
-            ->text("{$this->title()} — {$this->body()}")
-            ->headerBlock($this->title())
-            ->sectionBlock(fn (SectionBlock $block) => $block->text($this->body())->markdown())
-            ->contextBlock(fn (ContextBlock $block) => $block->text($this->package->repository));
+        return 'heroicon-o-exclamation-triangle';
     }
 
     protected function mailTone(): string

@@ -2,10 +2,9 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Package;
+use App\Console\Concerns\ResolvesPackageOption;
 use App\Services\SbomExport;
 use Illuminate\Console\Command;
-use RuntimeException;
 use Throwable;
 
 /**
@@ -25,6 +24,8 @@ use Throwable;
  */
 class ExportSbom extends Command
 {
+    use ResolvesPackageOption;
+
     protected $signature = 'sbom:export
         {--package= : Only this package, by Composer name}
         {--repository= : The repository path the package is served from, when the name is ambiguous}
@@ -82,50 +83,5 @@ class ExportSbom extends Command
         }
 
         return is_dir($path) ? rtrim($path, '/').'/'.$export->filename() : $path;
-    }
-
-    /**
-     * The package named by --package, or null for the whole registry.
-     *
-     * A name that matches nothing is an error rather than an empty document: a
-     * typo would otherwise produce a valid, well-formed bill of materials with
-     * no components in it, which is the worst possible answer to "prove what
-     * you ship".
-     *
-     * A name is only unique *within* a Composer repository, so an ambiguous
-     * one is refused and --repository settles it.
-     */
-    private function package(): ?Package
-    {
-        $name = $this->option('package');
-
-        if (! is_string($name) || $name === '') {
-            return null;
-        }
-
-        $repository = $this->option('repository');
-        $inRepository = is_string($repository) && $repository !== '';
-
-        $matches = Package::query()
-            ->where('name', mb_strtolower($name))
-            ->when($inRepository, fn ($query) => $query->whereHas(
-                'composerRepository',
-                fn ($repositories) => $repositories->where('path', $repository),
-            ))
-            ->with('composerRepository')
-            ->get();
-
-        throw_if($matches->isEmpty(), new RuntimeException(
-            "No package is named \"{$name}\"".($inRepository ? " in /r/{$repository}" : '')
-                .'. Names are the Composer name, like "acme/widgets".',
-        ));
-
-        throw_if($matches->count() > 1, new RuntimeException(
-            "\"{$name}\" is published by more than one Composer repository (".$matches
-                ->map(fn (Package $package): string => $package->composerRepository->path ?? '(root)')
-                ->implode(', ').'). Name one with --repository.',
-        ));
-
-        return $matches->first();
     }
 }

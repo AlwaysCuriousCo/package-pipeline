@@ -73,17 +73,4 @@ enum LapseBehaviour: string implements HasDescription, HasLabel
             self::None => 'Nothing is withdrawn. Use for sponsorships and goodwill plans where access should outlive the payments.',
         };
     }
-
-    /**
-     * Whether lapsing under this behaviour leaves the subscription's grants
-     * in place. The projector uses this to decide between deleting its pivot
-     * rows and keeping them alongside a ceiling.
-     */
-    public function keepsGrants(): bool
-    {
-        return match ($this) {
-            self::FreezeAtVersion, self::None => true,
-            self::WithdrawEntitlement, self::RevokeTokens => false,
-        };
-    }
 }

@@ -58,7 +58,7 @@ final class SubscriptionTokens
      * tokens do not count — the soft delete keeps them out of the relation —
      * so rolling a credential never eats a seat.
      */
-    public function withinLimit(Subscription $subscription): bool
+    private function withinLimit(Subscription $subscription): bool
     {
         $limit = $subscription->plan->token_limit;
 

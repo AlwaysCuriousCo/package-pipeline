@@ -217,16 +217,12 @@ class PypiRegistryController extends Controller
             );
         }
 
-        $url = $this->archives->temporaryUrl($entry['path'], $filename);
-
-        if ($url !== null) {
-            return redirect()->away($url, headers: ['Cache-Control' => 'no-store']);
-        }
-
-        return $this->archives->disk()->download($entry['path'], $filename, [
-            'Content-Type' => 'application/octet-stream',
-            'Cache-Control' => 'private, max-age=31536000, immutable',
-        ]);
+        return $this->archives->serve(
+            $entry['path'],
+            $filename,
+            'application/octet-stream',
+            'private, max-age=31536000, immutable',
+        );
     }
 
     /**
@@ -449,16 +445,12 @@ class PypiRegistryController extends Controller
 
         $path = (string) $archive->path;
 
-        $url = $this->archives->temporaryUrl($path, $filename);
-
-        if ($url !== null) {
-            return redirect()->away($url, headers: ['Cache-Control' => 'no-store']);
-        }
-
-        return $this->archives->disk()->download($path, $filename, [
-            'Content-Type' => 'application/octet-stream',
-            'Cache-Control' => 'private, max-age=31536000, immutable',
-        ]);
+        return $this->archives->serve(
+            $path,
+            $filename,
+            'application/octet-stream',
+            'private, max-age=31536000, immutable',
+        );
     }
 
     /**

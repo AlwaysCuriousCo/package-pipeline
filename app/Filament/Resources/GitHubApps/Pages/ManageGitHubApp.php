@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\GitHubApps\Pages;
 
 use App\Enums\GitHubAppOwner;
-use App\Filament\Concerns\HidesBreadcrumbs;
 use App\Filament\Resources\GitHubApps\Actions\RegisterGitHubAppAction;
 use App\Filament\Resources\GitHubApps\GitHubAppResource;
 use App\Filament\Resources\Sources\SourceResource;
@@ -43,8 +42,6 @@ use Throwable;
  */
 class ManageGitHubApp extends Page
 {
-    use HidesBreadcrumbs;
-
     protected static string $resource = GitHubAppResource::class;
 
     protected static ?string $title = 'GitHub App';

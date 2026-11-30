@@ -73,7 +73,6 @@ return [
 
     'stripe' => [
         'secret' => env('STRIPE_SECRET'),
-        'publishable' => env('STRIPE_PUBLISHABLE'),
 
         // The signing secret of the app's webhook endpoint at Stripe. Setting
         // it is what turns the /billing/stripe/webhook route on; without it

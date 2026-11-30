@@ -29,7 +29,7 @@ trait AboutOnePackage
     /**
      * @return array{label: string, url: string}
      *
-     * @see AnnouncedByMail
+     * @see AnnouncedOnEveryChannel
      */
     protected function mailAction(): array
     {
@@ -37,5 +37,10 @@ trait AboutOnePackage
             'label' => 'View package',
             'url' => PackageResource::getUrl('view', ['record' => $this->package]),
         ];
+    }
+
+    protected function slackContext(): ?string
+    {
+        return $this->package->repository;
     }
 }

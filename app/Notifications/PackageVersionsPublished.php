@@ -3,21 +3,15 @@
 namespace App\Notifications;
 
 use App\Enums\WebhookEvent;
-use App\Filament\Resources\Packages\PackageResource;
 use App\Models\Package;
 use App\Notifications\Concerns\AboutOnePackage;
-use App\Notifications\Concerns\AnnouncedByMail;
+use App\Notifications\Concerns\AnnouncedOnEveryChannel;
 use App\Notifications\Concerns\RoutedByAdminNotifier;
 use App\Notifications\Contracts\SendsWebhook;
 use App\Services\SyncOutcome;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
-use Illuminate\Notifications\Slack\BlockKit\Blocks\ContextBlock;
-use Illuminate\Notifications\Slack\BlockKit\Blocks\SectionBlock;
-use Illuminate\Notifications\Slack\SlackMessage;
 
 /**
  * A package published one or more tagged versions.
@@ -28,7 +22,7 @@ use Illuminate\Notifications\Slack\SlackMessage;
  */
 class PackageVersionsPublished extends Notification implements SendsWebhook, ShouldQueue
 {
-    use AboutOnePackage, AnnouncedByMail, Queueable, RoutedByAdminNotifier;
+    use AboutOnePackage, AnnouncedOnEveryChannel, Queueable, RoutedByAdminNotifier;
 
     public function __construct(
         public readonly Package $package,
@@ -62,33 +56,9 @@ class PackageVersionsPublished extends Notification implements SendsWebhook, Sho
         ];
     }
 
-    /**
-     * @return array<string, mixed>
-     */
-    public function toDatabase(object $notifiable): array
+    protected function icon(): string
     {
-        return FilamentNotification::make()
-            ->success()
-            ->icon('heroicon-o-tag')
-            ->title($this->title())
-            ->body($this->body())
-            ->actions([
-                Action::make('view')
-                    ->label('View package')
-                    ->url(PackageResource::getUrl('view', ['record' => $this->package]))
-                    ->markAsRead(),
-            ])
-            ->getDatabaseMessage();
-    }
-
-    public function toSlack(object $notifiable): SlackMessage
-    {
-        return (new SlackMessage)
-            // Also the notification preview, which is all a muted channel shows.
-            ->text("{$this->title()} — {$this->body()}")
-            ->headerBlock($this->title())
-            ->sectionBlock(fn (SectionBlock $block) => $block->text($this->body())->markdown())
-            ->contextBlock(fn (ContextBlock $block) => $block->text($this->package->repository));
+        return 'heroicon-o-tag';
     }
 
     protected function mailTone(): string

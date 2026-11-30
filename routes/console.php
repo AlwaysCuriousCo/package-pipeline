@@ -3,13 +3,7 @@
 use App\Models\Activity;
 use App\Models\MerchantEvent;
 use App\Models\Notification;
-use Illuminate\Foundation\Inspiring;
-use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Schedule;
-
-Artisan::command('inspire', function () {
-    $this->comment(Inspiring::quote());
-})->purpose('Display an inspiring quote');
 
 /*
  * Everything below is maintenance the app's own semantics already promise.

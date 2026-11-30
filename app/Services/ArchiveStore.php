@@ -7,10 +7,12 @@ use App\Models\Upstream;
 use Illuminate\Contracts\Filesystem\Filesystem;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Filesystem\LocalFilesystemAdapter;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use League\Flysystem\WhitespacePathNormalizer;
 use RuntimeException;
+use Symfony\Component\HttpFoundation\StreamedResponse;
 use Throwable;
 
 /**
@@ -131,6 +133,34 @@ class ArchiveStore
             now()->addMinutes(self::URL_LIFETIME_MINUTES),
             $filename === null ? [] : ['ResponseContentDisposition' => 'attachment; filename="'.$filename.'"'],
         );
+    }
+
+    /**
+     * The response that hands a stored archive to the client: a redirect to
+     * the disk's own short-lived URL where it issues them, the bytes read out
+     * through PHP where it does not.
+     *
+     * $cacheControl speaks for the bytes only. The redirect is never
+     * cacheable whatever the archive is: the archive is immutable, but that
+     * response carries a URL that stops working in minutes, and a cache
+     * replaying it afterwards turns a redirect into a failed install. What may
+     * be done with the bytes on the other side is the bucket's headers to say.
+     *
+     * The URL is a bearer credential for this one object, so this is called
+     * only once the caller has been cleared for exactly this path.
+     */
+    public function serve(string $path, string $filename, string $contentType, string $cacheControl): RedirectResponse|StreamedResponse
+    {
+        $url = $this->temporaryUrl($path, $filename);
+
+        if ($url !== null) {
+            return redirect()->away($url, headers: ['Cache-Control' => 'no-store']);
+        }
+
+        return $this->disk()->download($path, $filename, [
+            'Content-Type' => $contentType,
+            'Cache-Control' => $cacheControl,
+        ]);
     }
 
     /**

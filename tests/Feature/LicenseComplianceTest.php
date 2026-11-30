@@ -119,7 +119,6 @@ class LicenseComplianceTest extends TestCase
         $undeclared = $summary->firstWhere('license', null);
 
         $this->assertSame(1, $undeclared->versions);
-        $this->assertSame('Not declared', $undeclared->label());
 
         $this->assertSame(
             ['versions' => 4, 'packages' => 2, 'undeclared' => 1],
