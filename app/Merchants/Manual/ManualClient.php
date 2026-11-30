@@ -5,7 +5,6 @@ namespace App\Merchants\Manual;
 use App\Merchants\MerchantClient;
 use App\Merchants\UnsupportedMerchantException;
 use App\Merchants\Values\CheckoutRequest;
-use App\Merchants\Values\CheckoutSession;
 use App\Merchants\Values\NormalisedEvent;
 use App\Merchants\Values\RemoteInvoice;
 use App\Merchants\Values\RemoteRefund;
@@ -49,7 +48,7 @@ class ManualClient implements MerchantClient
         return 'manual_customer_'.($customer->getKey() ?? Str::lower(Str::random(12)));
     }
 
-    public function startCheckout(CheckoutRequest $request): CheckoutSession
+    public function startCheckout(CheckoutRequest $request): string
     {
         throw new UnsupportedMerchantException(
             'Manual subscriptions have no checkout: an administrator creates them in the panel.'
@@ -63,15 +62,10 @@ class ManualClient implements MerchantClient
         );
     }
 
-    public function changePrice(Subscription $subscription, PlanPrice $price): void
-    {
-        // Nothing remote to move; the local row is the whole record.
-    }
-
     public function cancel(Subscription $subscription, bool $immediately): void
     {
-        // Nothing remote to cancel. SubscriptionProjector applies the local
-        // cancellation directly for Manual subscriptions.
+        // Nothing remote to cancel: CancelSubscriptionAction skips this driver
+        // and writes the local cancellation itself.
     }
 
     public function fetchSubscription(string $externalId): RemoteSubscription
@@ -79,11 +73,6 @@ class ManualClient implements MerchantClient
         throw new UnsupportedMerchantException(
             'Manual subscriptions have no remote record to fetch: the local row is the truth.'
         );
-    }
-
-    public function fetchInvoices(BillingCustomer $customer): iterable
-    {
-        return [];
     }
 
     /**

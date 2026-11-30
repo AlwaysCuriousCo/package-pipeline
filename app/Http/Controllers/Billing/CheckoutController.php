@@ -32,10 +32,6 @@ class CheckoutController extends Controller
                 ->with('status', 'Verify your email address before buying — the link is in your inbox.');
         }
 
-        $session = app(CheckoutBuilder::class)->start($user, $price);
-
-        abort_if($session->redirectUrl === null, 500);
-
-        return redirect()->away($session->redirectUrl);
+        return redirect()->away(app(CheckoutBuilder::class)->start($user, $price));
     }
 }

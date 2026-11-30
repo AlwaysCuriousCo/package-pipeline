@@ -132,7 +132,7 @@ All backed string enums implementing Filament's `HasLabel`/`HasDescription`,
 with behaviour on the enum via `match ($this)` — the established convention.
 
 - `MerchantProvider` — `Stripe`, `Manual`. Carries `getLabel()`,
-  `supportsHostedCheckout()`, `supportsPortal()`, `supportsTax()`, and the
+  `supportsPortal()`, `supportsTax()`, `receivesWebhooks()`, and the
   `client()` factory.
 - `SubscriptionStatus` — `Incomplete`, `Trialing`, `Active`, `PastDue`,
   `Paused`, `Canceled`, `Unpaid`, `Suspended`, `Expired`. The single method that
@@ -154,10 +154,9 @@ its own routes, all of which would fight a provider-neutral contract. Use
 app/Merchants/
   MerchantClient.php              interface
   UnsupportedMerchantException.php
-  StubClient.php                  throws from every method
   Stripe/StripeClient.php
   Manual/ManualClient.php
-  Values/{CheckoutRequest,CheckoutSession,RemoteSubscription,RemoteInvoice,NormalisedEvent}.php
+  Values/{CheckoutRequest,RemoteSubscription,RemoteInvoice,RemoteRefund,NormalisedEvent}.php
 ```
 
 `MerchantClient` methods:
@@ -166,12 +165,10 @@ app/Merchants/
 | --- | --- |
 | `syncProduct(Plan): string` / `syncPrice(PlanPrice): string` | Push the local catalog out, return the external id for `merchant_references` |
 | `ensureCustomer(BillingCustomer): string` | Create or update the remote customer, incl. tax id and address |
-| `startCheckout(CheckoutRequest): CheckoutSession` | Returns a redirect URL today; the request/response pair is where an embedded flow will later add a client secret without reshaping the contract |
+| `startCheckout(CheckoutRequest): string` | Returns the merchant-hosted URL to redirect the buyer to |
 | `portalUrl(BillingCustomer, string $returnUrl): string` | Card management, cancellation, invoice history |
-| `changePrice(Subscription, PlanPrice): void` | Upgrade/downgrade |
 | `cancel(Subscription, bool $immediately): void` | |
 | `fetchSubscription(string $externalId): RemoteSubscription` | Used by the reconciler |
-| `fetchInvoices(BillingCustomer): iterable<RemoteInvoice>` | Backfill |
 | `verifySignature(Request): NormalisedEvent` | Signature check + normalise into the canonical vocabulary |
 
 `ManualClient` implements the whole interface without any network: `startCheckout`
@@ -191,8 +188,8 @@ public function client(): MerchantClient
 }
 ```
 
-Credentials go in `config/services.php` (`stripe.secret`, `stripe.publishable`,
-`stripe.webhook_secret`, `stripe.tax_enabled`), keeping secrets where the other
+Credentials go in `config/services.php` (`stripe.secret`, `stripe.webhook_secret`,
+`stripe.tax_enabled`), keeping secrets where the other
 integrations put theirs.
 
 ---
@@ -316,7 +313,7 @@ layout, in a new `'Billing'` navigation group.
 
 ## Notifications
 
-Extending the existing `AnnouncedByMail` + `RoutedByAdminNotifier` concerns:
+Extending the existing `AnnouncedOnEveryChannel` + `RoutedByAdminNotifier` concerns:
 `SubscriptionActivated` (carries the token), `TrialEnding`, `PaymentFailed`,
 `SubscriptionLapsed`, `SubscriptionCanceled`, `InvoicePaid`. Admin-side alerts
 (dispute opened, reconcile drift, webhook processing failure) go through

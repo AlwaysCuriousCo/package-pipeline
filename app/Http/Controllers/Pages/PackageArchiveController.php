@@ -100,24 +100,18 @@ class PackageArchiveController extends Controller
             PackageDownloaded::dispatch($found->id, $release->id, $release->version, null);
         }
 
-        $url = $this->archives->temporaryUrl($release->archive_path, $filename);
-
-        if ($url !== null) {
-            // The archive is immutable; this response is not — it carries a
-            // URL that stops working in minutes.
-            return redirect()->away($url, headers: ['Cache-Control' => 'no-store']);
-        }
-
-        return $disk->download($release->archive_path, $filename, [
-            'Content-Type' => $npm ? 'application/gzip' : 'application/zip',
-            // Never cached by anyone: a shared cache answering this URL would
-            // skip the download accounting above, and the unversioned "latest"
-            // address would go on serving the old archive after a release.
-            // This used to say `public`, which the session cookie on every
-            // response quietly cancelled; now that the route is cookie-free
-            // (@see routes/web.php) the header has to mean what it says.
-            'Cache-Control' => 'no-store',
-        ]);
+        // Never cached by anyone: a shared cache answering this URL would
+        // skip the download accounting above, and the unversioned "latest"
+        // address would go on serving the old archive after a release.
+        // This used to say `public`, which the session cookie on every
+        // response quietly cancelled; now that the route is cookie-free
+        // (@see routes/web.php) the header has to mean what it says.
+        return $this->archives->serve(
+            $release->archive_path,
+            $filename,
+            $npm ? 'application/gzip' : 'application/zip',
+            'no-store',
+        );
     }
 
     /**

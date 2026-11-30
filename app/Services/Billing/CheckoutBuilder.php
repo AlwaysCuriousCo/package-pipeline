@@ -4,7 +4,6 @@ namespace App\Services\Billing;
 
 use App\Enums\MerchantProvider;
 use App\Merchants\Values\CheckoutRequest;
-use App\Merchants\Values\CheckoutSession;
 use App\Models\BillingCustomer;
 use App\Models\PlanPrice;
 use App\Models\Team;
@@ -22,9 +21,9 @@ final class CheckoutBuilder
 {
     /**
      * Begin a checkout for the account, creating its billing customer on
-     * first purchase.
+     * first purchase, and return the URL to send the buyer to.
      */
-    public function start(User|Team $billable, PlanPrice $price, ?User $contact = null): CheckoutSession
+    public function start(User|Team $billable, PlanPrice $price, ?User $contact = null): string
     {
         $merchant = MerchantProvider::from((string) config('registry.billing.merchant'));
         $customer = $this->customerFor($billable, $merchant, $contact);
@@ -35,18 +34,13 @@ final class CheckoutBuilder
         // afterwards the sync is a fast no-op convergence check.
         (new CatalogSync)->syncPlan($price->plan, $merchant);
 
-        $session = $client->startCheckout(new CheckoutRequest(
+        return $client->startCheckout(new CheckoutRequest(
             customer: $customer,
             price: $price,
-            quantity: 1,
-            couponCode: null,
             successUrl: route('billing.welcome').'?session={CHECKOUT_SESSION_ID}',
             cancelUrl: route('pages.pricing'),
             collectTax: $merchant->supportsTax(),
-            collectBusinessDetails: true,
         ));
-
-        return $session;
     }
 
     /**

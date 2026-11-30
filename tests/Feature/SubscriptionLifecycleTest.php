@@ -73,7 +73,6 @@ class SubscriptionLifecycleTest extends TestCase
             externalId: 'sub_x',
             customerExternalId: 'cus_x',
             status: $status,
-            priceExternalId: 'price_x',
             quantity: 1,
             trialEndsAt: null,
             currentPeriodStart: $asOf,

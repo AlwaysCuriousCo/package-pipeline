@@ -2,15 +2,11 @@
 
 namespace App\Notifications\Billing;
 
-use App\Notifications\Concerns\AnnouncedByMail;
+use App\Notifications\Concerns\AnnouncedOnEveryChannel;
 use App\Notifications\Concerns\RoutedByAdminNotifier;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
-use Illuminate\Notifications\Slack\BlockKit\Blocks\SectionBlock;
-use Illuminate\Notifications\Slack\SlackMessage;
 
 /**
  * An admin-side billing event that needs a person: a dispute opened, a
@@ -22,7 +18,7 @@ use Illuminate\Notifications\Slack\SlackMessage;
  */
 class BillingAlert extends Notification implements ShouldQueue
 {
-    use AnnouncedByMail, Queueable, RoutedByAdminNotifier;
+    use AnnouncedOnEveryChannel, Queueable, RoutedByAdminNotifier;
 
     public function __construct(
         private readonly string $alertTitle,
@@ -31,31 +27,14 @@ class BillingAlert extends Notification implements ShouldQueue
         private readonly string $tone = 'danger',
     ) {}
 
-    /**
-     * @return array<string, mixed>
-     */
-    public function toDatabase(object $notifiable): array
+    protected function icon(): string
     {
-        return FilamentNotification::make()
-            ->status($this->tone)
-            ->icon('heroicon-o-credit-card')
-            ->title($this->title())
-            ->body($this->body())
-            ->actions([
-                Action::make('view')
-                    ->label('View')
-                    ->url($this->url)
-                    ->markAsRead(),
-            ])
-            ->getDatabaseMessage();
+        return 'heroicon-o-credit-card';
     }
 
-    public function toSlack(object $notifiable): SlackMessage
+    protected function slackContext(): ?string
     {
-        return (new SlackMessage)
-            ->text("{$this->title()} — {$this->body()}")
-            ->headerBlock($this->title())
-            ->sectionBlock(fn (SectionBlock $block) => $block->text($this->body())->markdown());
+        return null;
     }
 
     protected function mailTone(): string

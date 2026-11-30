@@ -3,15 +3,11 @@
 namespace App\Notifications;
 
 use App\Filament\Resources\Packages\PackageResource;
-use App\Notifications\Concerns\AnnouncedByMail;
+use App\Notifications\Concerns\AnnouncedOnEveryChannel;
 use App\Notifications\Concerns\RoutedByAdminNotifier;
-use Filament\Actions\Action;
-use Filament\Notifications\Notification as FilamentNotification;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Notifications\Notification;
-use Illuminate\Notifications\Slack\BlockKit\Blocks\SectionBlock;
-use Illuminate\Notifications\Slack\SlackMessage;
 
 /**
  * Packages this registry holds but cannot serve, because their stored names are
@@ -34,40 +30,13 @@ use Illuminate\Notifications\Slack\SlackMessage;
  */
 class UnserveablePackageNames extends Notification implements ShouldQueue
 {
-    use AnnouncedByMail, Queueable, RoutedByAdminNotifier;
+    use AnnouncedOnEveryChannel, Queueable, RoutedByAdminNotifier;
 
     /**
      * @param  list<string>  $names  as stored, which is the spelling that has to
      *                               be searched for to find the row
      */
     public function __construct(public readonly array $names) {}
-
-    /**
-     * @return array<string, mixed>
-     */
-    public function toDatabase(object $notifiable): array
-    {
-        return FilamentNotification::make()
-            ->danger()
-            ->icon('heroicon-o-exclamation-triangle')
-            ->title($this->title())
-            ->body($this->body())
-            ->actions([
-                Action::make('view')
-                    ->label('View packages')
-                    ->url(PackageResource::getUrl('index'))
-                    ->markAsRead(),
-            ])
-            ->getDatabaseMessage();
-    }
-
-    public function toSlack(object $notifiable): SlackMessage
-    {
-        return (new SlackMessage)
-            ->text("{$this->title()} — {$this->body()}")
-            ->headerBlock($this->title())
-            ->sectionBlock(fn (SectionBlock $block) => $block->text($this->body())->markdown());
-    }
 
     /**
      * The listing rather than one package, because the finding is about a set
@@ -82,6 +51,16 @@ class UnserveablePackageNames extends Notification implements ShouldQueue
             'label' => 'View packages',
             'url' => PackageResource::getUrl('index'),
         ];
+    }
+
+    protected function icon(): string
+    {
+        return 'heroicon-o-exclamation-triangle';
+    }
+
+    protected function slackContext(): ?string
+    {
+        return null;
     }
 
     protected function mailTone(): string

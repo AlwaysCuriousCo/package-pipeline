@@ -2,7 +2,7 @@
 
 namespace App\Console\Commands;
 
-use App\Models\Package;
+use App\Console\Concerns\ResolvesPackageOption;
 use App\Services\DownloadExport;
 use Carbon\CarbonImmutable;
 use Illuminate\Console\Command;
@@ -23,6 +23,8 @@ use Throwable;
  */
 class ExportDownloads extends Command
 {
+    use ResolvesPackageOption;
+
     protected $signature = 'downloads:export
         {--package= : Only this package, by Composer name}
         {--repository= : The repository path the package is served from, when the name is ambiguous}
@@ -90,51 +92,6 @@ class ExportDownloads extends Command
         }
 
         return is_dir($path) ? rtrim($path, '/').'/'.$export->filename() : $path;
-    }
-
-    /**
-     * The package named by --package, or null for the whole registry.
-     *
-     * A name that matches nothing is an error rather than an empty export: a
-     * typo would otherwise produce a valid CSV with a header and no rows, which
-     * reads exactly like a package nobody has downloaded.
-     *
-     * A name is only unique *within* a Composer repository, so two registries
-     * served from one installation may each publish acme/widgets. Guessing
-     * between them would silently export the wrong package's history, so an
-     * ambiguous name is refused and --repository is what settles it.
-     */
-    private function package(): ?Package
-    {
-        $name = $this->option('package');
-
-        if (! is_string($name) || $name === '') {
-            return null;
-        }
-
-        $repository = $this->option('repository');
-
-        $matches = Package::query()
-            ->where('name', mb_strtolower($name))
-            ->when(is_string($repository) && $repository !== '', fn ($query) => $query->whereHas(
-                'composerRepository',
-                fn ($repositories) => $repositories->where('path', $repository),
-            ))
-            ->with('composerRepository')
-            ->get();
-
-        throw_if($matches->isEmpty(), new RuntimeException(
-            "No package is named \"{$name}\"".(is_string($repository) && $repository !== '' ? " in /r/{$repository}" : '')
-                .'. Names are the Composer name, like "acme/widgets".',
-        ));
-
-        throw_if($matches->count() > 1, new RuntimeException(
-            "\"{$name}\" is published by more than one Composer repository (".$matches
-                ->map(fn (Package $package): string => $package->composerRepository->path ?? '(root)')
-                ->implode(', ').'). Name one with --repository.',
-        ));
-
-        return $matches->first();
     }
 
     private function date(string $option): ?CarbonImmutable

@@ -18,11 +18,8 @@ final readonly class CheckoutRequest
     public function __construct(
         public BillingCustomer $customer,
         public PlanPrice $price,
-        public int $quantity,
-        public ?string $couponCode,
         public string $successUrl,
         public string $cancelUrl,
         public bool $collectTax,
-        public bool $collectBusinessDetails,
     ) {}
 }

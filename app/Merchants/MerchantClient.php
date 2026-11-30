@@ -4,7 +4,6 @@ namespace App\Merchants;
 
 use App\Enums\MerchantProvider;
 use App\Merchants\Values\CheckoutRequest;
-use App\Merchants\Values\CheckoutSession;
 use App\Merchants\Values\NormalisedEvent;
 use App\Merchants\Values\RemoteInvoice;
 use App\Merchants\Values\RemoteRefund;
@@ -57,21 +56,16 @@ interface MerchantClient
     public function ensureCustomer(BillingCustomer $customer): string;
 
     /**
-     * Begin a purchase, returning where to send the buyer.
+     * Begin a purchase, returning the merchant-hosted URL to send the buyer
+     * to.
      */
-    public function startCheckout(CheckoutRequest $request): CheckoutSession;
+    public function startCheckout(CheckoutRequest $request): string;
 
     /**
      * Where this customer manages their card, invoices and cancellation —
      * the merchant-hosted portal, entered with a one-time URL.
      */
     public function portalUrl(BillingCustomer $customer, string $returnUrl): string;
-
-    /**
-     * Move a subscription to a different price — an upgrade or downgrade.
-     * Proration is the merchant's own policy, configured there.
-     */
-    public function changePrice(Subscription $subscription, PlanPrice $price): void;
 
     /**
      * Cancel at the merchant: immediately, or at the end of the period
@@ -85,13 +79,6 @@ interface MerchantClient
      * The merchant's current record of one subscription, for the reconciler.
      */
     public function fetchSubscription(string $externalId): RemoteSubscription;
-
-    /**
-     * The merchant's invoices for a customer, newest first, for backfill.
-     *
-     * @return iterable<RemoteInvoice>
-     */
-    public function fetchInvoices(BillingCustomer $customer): iterable;
 
     /**
      * Translate one of this merchant's own invoice payloads — the object a

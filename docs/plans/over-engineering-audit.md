@@ -17,6 +17,60 @@ interface-method deletions (batch 2) and the notification/controller dedups
 (`MerchantWebhookTest`, `SubscriptionLifecycleTest`, the archive-serving
 feature tests) that must stay green.
 
+### Status — re-audited 2026-11-30
+
+The list below is the audit as written in August. It was re-verified against
+`main` 154 commits later; what follows is what was done, and what was struck
+and why, so the struck items are not picked up again as though they were
+open.
+
+**Done:** 1.1–1.10; 2.1, 2.2 (and the stale `cancel()` comment from 2.3);
+5.1 (folded into the existing mail trait, now `AnnouncedOnEveryChannel`);
+5.2, widened — the redirect-or-download tail turned out to have eight copies
+across the Composer, npm, PyPI, panel and page controllers, all now
+`ArchiveStore::serve()`; 5.5 (`ResolvesPackageOption`); 6.1, 6.3, 6.4, 6.6;
+7.4; 7.5.
+
+**Struck — would change behaviour:**
+
+- **Batch 4 (all of it).** Filament *allows* an action whose policy method is
+  absent (`get_authorization_response()` only consults the Gate when
+  `method_exists($policy, $action)`; `ActivityPolicy`'s docblock says the same).
+  Deleting `restore`/`forceDelete`/`replicate`/`reorder`, or `InvoicePolicy`'s
+  write methods, turns "denied unless granted" into "allowed" the day a UI
+  path reaches them. The methods are fail-closed guards, not dead code. If the
+  dead checkboxes on the Roles screen are the itch, trim `policies.methods` in
+  `config/filament-shield.php` and leave the methods where they are.
+- **3.2.** Without the `Gitea`/`Bitbucket` cases, `forHost()` falls through to
+  `Github`, and a package at `bitbucket.org/acme/widgets` is synced from
+  `api.github.com/repos/acme/widgets` — a different repository with the same
+  path. The cases are what make an unsupported host refuse instead.
+- **3.1.** `ImportFromSourceAction` asks `$source->client() instanceof …`
+  and reads "no" as an empty list; a `client()` that throws breaks that.
+- **7.2.** `resend/resend-php` is the transport behind `MAIL_MAILER=resend`,
+  which the README and `docs/deployment.md` tell operators to set. Laravel's
+  mail manager is the caller; grep cannot see it.
+- **6.8.** `order` is a nullable column and the fallback is what stops a
+  frozen entitlement getting no ceiling at all. A guard, on the billing path.
+- **5.10.** Not a second implementation: it excludes alpha/beta/RC, where
+  `is_dev = false` + `max(order)` would call a release candidate "latest".
+
+**Struck — stale:** 2.4 (`refundFromEvent()` now takes the same
+`NormalisedEvent`, so the reconstruction has two readers); 5.4 (`gauge()`
+exists and 14 of the 16 emitters use it); 6.7 (`activePrices` is eager-loaded by
+`Package` and read in `package.blade.php`).
+
+**Left — not worth the diff:** 2.3 (the interface requires them), 5.3, 5.6,
+5.7, 5.8, 5.9, 6.2, 6.5, 7.1, 7.3. Each saves a handful of lines by moving a
+comment or widening a trait past its name; none removes a way to be wrong.
+
+**Found on the way:** the invoice mirror wrote `refunded_at => null` on every
+pass (6.4's write-only field), so an invoice event arriving after
+`charge.refunded` erased the record of the refund. Fixed with the field's
+removal; `MerchantWebhookTest` covers it. `amount_refunded` has the same shape
+and is still open — whether Stripe's invoice object ever carries that field
+needs checking against their API before the mirror stops writing it.
+
 ### How to work this plan
 
 Each batch is independently shippable. Within a batch, items are ranked

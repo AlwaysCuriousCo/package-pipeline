@@ -338,7 +338,6 @@ class ProcessMerchantEvent implements ShouldQueue
             'pdf_url' => $remote->pdfUrl,
             'issued_at' => $remote->issuedAt,
             'paid_at' => $remote->paidAt,
-            'refunded_at' => $remote->refundedAt,
         ])->save();
 
         MerchantReference::remember($invoice, $event->merchant, $remote->externalId);

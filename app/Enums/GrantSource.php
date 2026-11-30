@@ -45,16 +45,4 @@ enum GrantSource: string implements HasLabel
             self::Subscription => 'Granted by a subscription',
         };
     }
-
-    /**
-     * Whether a person editing grants in the panel may add or remove this kind
-     * of row. Subscription grants are the projector's to write and nobody
-     * else's — an administrator who wants one gone cancels or suspends the
-     * subscription behind it, which is the record that will otherwise put it
-     * straight back on the next reconcile.
-     */
-    public function editableByHand(): bool
-    {
-        return $this === self::Manual;
-    }
 }

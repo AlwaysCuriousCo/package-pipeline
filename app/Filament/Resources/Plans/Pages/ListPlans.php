@@ -2,15 +2,12 @@
 
 namespace App\Filament\Resources\Plans\Pages;
 
-use App\Filament\Concerns\HidesBreadcrumbs;
 use App\Filament\Resources\Plans\PlanResource;
 use Filament\Actions\CreateAction;
 use Filament\Resources\Pages\ListRecords;
 
 class ListPlans extends ListRecords
 {
-    use HidesBreadcrumbs;
-
     protected static string $resource = PlanResource::class;
 
     protected function getHeaderActions(): array

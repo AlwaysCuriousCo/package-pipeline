@@ -117,27 +117,4 @@ class BillingCustomer extends Model
 
         return $this->billingContact;
     }
-
-    /**
-     * Every user this customer's subscriptions grant access to — the person
-     * themselves, or the team's whole membership. The entitlement projector
-     * asks this to know whose pivot rows to write; nothing else should, so
-     * that the answer has exactly one definition.
-     *
-     * @return list<User>
-     */
-    public function beneficiaries(): array
-    {
-        $billable = $this->billable;
-
-        if ($billable instanceof User) {
-            return [$billable];
-        }
-
-        if ($billable instanceof Team) {
-            return $billable->users()->get()->all();
-        }
-
-        return [];
-    }
 }

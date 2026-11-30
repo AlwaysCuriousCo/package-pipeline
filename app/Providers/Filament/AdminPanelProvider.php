@@ -6,7 +6,6 @@ use AlwaysCurious\FilamentFluxTheme\FluxTheme;
 use App\Filament\Auth\ResetPassword;
 use App\Filament\Livewire\EmailNotificationsForm;
 use App\Filament\Pages\ApiTokens;
-use App\Filament\Pages\Dashboard;
 use App\Http\Middleware\ConfineRepositoryHosts;
 use BezhanSalleh\FilamentShield\FilamentShieldPlugin;
 use BezhanSalleh\FilamentShield\Resources\Roles\Pages\CreateRole;
@@ -104,9 +103,6 @@ class AdminPanelProvider extends PanelProvider
             ])
             ->discoverResources(in: app_path('Filament/Resources'), for: 'App\Filament\Resources')
             ->discoverPages(in: app_path('Filament/Pages'), for: 'App\Filament\Pages')
-            ->pages([
-                Dashboard::class,
-            ])
             // Filament's stock account and info widgets are deliberately absent;
             // the dashboard carries only the app's own widgets, which discovery
             // registers for us.

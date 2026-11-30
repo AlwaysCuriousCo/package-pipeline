@@ -25,6 +25,5 @@ final readonly class RemoteInvoice
         public ?string $pdfUrl,
         public ?CarbonImmutable $issuedAt,
         public ?CarbonImmutable $paidAt,
-        public ?CarbonImmutable $refundedAt,
     ) {}
 }

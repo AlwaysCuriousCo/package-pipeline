@@ -267,16 +267,12 @@ class NpmRegistryController extends Controller
 
         $download = ArchiveStore::downloadFilename((string) $record->name, $version->version, 'tgz');
 
-        $url = $this->archives->temporaryUrl((string) $version->archive_path, $download);
-
-        if ($url !== null) {
-            return redirect()->away($url, headers: ['Cache-Control' => 'no-store']);
-        }
-
-        return $this->archives->disk()->download((string) $version->archive_path, $download, [
-            'Content-Type' => 'application/octet-stream',
-            'Cache-Control' => 'private, max-age=31536000, immutable',
-        ]);
+        return $this->archives->serve(
+            (string) $version->archive_path,
+            $download,
+            'application/octet-stream',
+            'private, max-age=31536000, immutable',
+        );
     }
 
     /**
@@ -501,16 +497,12 @@ class NpmRegistryController extends Controller
 
         $path = (string) $archive->path;
 
-        $url = $this->archives->temporaryUrl($path, $filename);
-
-        if ($url !== null) {
-            return redirect()->away($url, headers: ['Cache-Control' => 'no-store']);
-        }
-
-        return $this->archives->disk()->download($path, $filename, [
-            'Content-Type' => 'application/octet-stream',
-            'Cache-Control' => 'private, max-age=31536000, immutable',
-        ]);
+        return $this->archives->serve(
+            $path,
+            $filename,
+            'application/octet-stream',
+            'private, max-age=31536000, immutable',
+        );
     }
 
     /**

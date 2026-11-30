@@ -5,16 +5,15 @@ namespace App\Enums;
 use App\Merchants\Manual\ManualClient;
 use App\Merchants\MerchantClient;
 use App\Merchants\Stripe\StripeClient;
-use App\Sources\StubClient;
 use Filament\Support\Contracts\HasLabel;
 
 /**
  * The payment merchants a subscription can be billed through.
  *
  * The same shape as SourceProvider: the enum is the registry of drivers, the
- * client() factory is the one place a case becomes an implementation, and a
- * case may exist before its driver does by resolving to a stub that refuses
- * loudly. Stripe and Manual are implemented.
+ * client() factory is the one place a case becomes an implementation, and the
+ * match is exhaustive, so a case cannot exist without its driver. Stripe and
+ * Manual are implemented.
  *
  * Manual is a real driver, not a test double. It is a subscription an
  * administrator created with no merchant behind it — a comped account, a wire
@@ -23,7 +22,6 @@ use Filament\Support\Contracts\HasLabel;
  * "none" is spelled Manual.
  *
  * @see MerchantClient
- * @see StubClient for the pattern this follows
  */
 enum MerchantProvider: string implements HasLabel
 {
@@ -47,19 +45,6 @@ enum MerchantProvider: string implements HasLabel
         return match ($this) {
             self::Stripe => 'Stripe',
             self::Manual => 'Manual / offline',
-        };
-    }
-
-    /**
-     * Whether this merchant can sell to a stranger: hosted checkout is what
-     * the public buy button redirects to, so a plan whose merchant lacks it
-     * can only be sold by an administrator.
-     */
-    public function supportsHostedCheckout(): bool
-    {
-        return match ($this) {
-            self::Stripe => true,
-            self::Manual => false,
         };
     }
 

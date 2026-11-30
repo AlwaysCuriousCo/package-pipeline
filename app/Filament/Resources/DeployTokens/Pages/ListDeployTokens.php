@@ -3,7 +3,6 @@
 namespace App\Filament\Resources\DeployTokens\Pages;
 
 use App\Enums\TokenAbility;
-use App\Filament\Concerns\HidesBreadcrumbs;
 use App\Filament\Resources\DeployTokens\DeployTokenResource;
 use App\Models\DeployToken;
 use App\Models\Token;
@@ -12,8 +11,6 @@ use Filament\Resources\Pages\ListRecords;
 
 class ListDeployTokens extends ListRecords
 {
-    use HidesBreadcrumbs;
-
     protected static string $resource = DeployTokenResource::class;
 
     protected function getHeaderActions(): array
