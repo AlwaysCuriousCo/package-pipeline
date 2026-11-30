@@ -332,7 +332,6 @@ class ProcessMerchantEvent implements ShouldQueue
             'subtotal' => $remote->subtotal,
             'tax' => $remote->tax,
             'total' => $remote->total,
-            'amount_refunded' => $remote->amountRefunded,
             'status' => $remote->status,
             'hosted_url' => $remote->hostedUrl,
             'pdf_url' => $remote->pdfUrl,
