@@ -420,7 +420,6 @@ class StripeClient implements MerchantClient
             subtotal: (int) $remote->subtotal,
             tax: (int) ($remote->tax ?? 0),
             total: (int) $remote->total,
-            amountRefunded: (int) ($remote->amount_refunded ?? 0),
             status: (string) $remote->status,
             hostedUrl: $remote->hosted_invoice_url ?? null,
             pdfUrl: $remote->invoice_pdf ?? null,

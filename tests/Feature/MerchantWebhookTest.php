@@ -299,15 +299,17 @@ class MerchantWebhookTest extends TestCase
 
     public function test_mirroring_an_invoice_again_keeps_the_record_of_its_refund(): void
     {
-        // An invoice payload says nothing about refunds — those arrive on the
-        // charge — so a late or repeated invoice event must not write "never
-        // refunded" over what charge.refunded recorded.
+        // An invoice payload says nothing about refunds — Stripe reports those
+        // on the charge, and its invoice object has no refund fields at all —
+        // so a late or repeated invoice event must not write "never refunded"
+        // over what charge.refunded recorded.
         [, , $subscription, $customer] = $this->activeSubscription();
 
         $invoice = Invoice::factory()->create([
             'billing_customer_id' => $customer->getKey(),
             'subscription_id' => $subscription->getKey(),
             'total' => 1000,
+            'amount_refunded' => 400,
             'refunded_at' => now(),
         ]);
         MerchantReference::remember($invoice, $invoice->merchant, 'in_late');
@@ -325,6 +327,7 @@ class MerchantWebhookTest extends TestCase
         // The mirror did run, and left the refund alone.
         $this->assertSame('INV-LATE', $invoice->fresh()->number);
         $this->assertNotNull($invoice->fresh()->refunded_at);
+        $this->assertSame(400, $invoice->fresh()->amount_refunded);
     }
 
     public function test_a_full_refund_of_a_one_time_purchase_withdraws_access(): void

@@ -67,9 +67,10 @@ comment or widening a trait past its name; none removes a way to be wrong.
 **Found on the way:** the invoice mirror wrote `refunded_at => null` on every
 pass (6.4's write-only field), so an invoice event arriving after
 `charge.refunded` erased the record of the refund. Fixed with the field's
-removal; `MerchantWebhookTest` covers it. `amount_refunded` has the same shape
-and is still open — whether Stripe's invoice object ever carries that field
-needs checking against their API before the mirror stops writing it.
+removal; `MerchantWebhookTest` covers it. `amount_refunded` had the same shape
+— Stripe's invoice object carries no refund fields, so the mirror read 0 and
+wrote it over the amount `charge.refunded` had recorded — and was fixed the
+same way in a follow-up.
 
 ### How to work this plan
 

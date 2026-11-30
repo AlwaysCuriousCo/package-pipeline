@@ -19,7 +19,6 @@ final readonly class RemoteInvoice
         public int $subtotal,
         public int $tax,
         public int $total,
-        public int $amountRefunded,
         public string $status,
         public ?string $hostedUrl,
         public ?string $pdfUrl,
