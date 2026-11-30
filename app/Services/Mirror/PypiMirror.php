@@ -40,6 +40,12 @@ class PypiMirror
      */
     public const FILENAME_PATTERN = '/^[A-Za-z0-9][A-Za-z0-9._+!-]{0,254}$/D';
 
+    /**
+     * Bumped whenever anchors() changes what it emits; folded into the
+     * rendered-anchors cache key so a deploy supersedes every entry.
+     */
+    private const PAYLOAD_REVISION = 1;
+
     public function __construct(
         private readonly MirroredDocuments $documents,
         private readonly MirroredArtifacts $artifacts,
@@ -124,6 +130,20 @@ class PypiMirror
     }
 
     /**
+     * Refresh one stale project page off the request path.
+     *
+     * @see RefreshMirroredDocument
+     */
+    public function refreshStale(Upstream $upstream, string $name): void
+    {
+        $this->documents->refreshStale(
+            $upstream,
+            $name,
+            fn (?MirroredPackage $cached): array => $this->fetch($upstream, $name, $cached),
+        );
+    }
+
+    /**
      * The anchors this registry's own project page serves for a mirrored
      * project — already escaped, ready for the controller's page shell.
      *
@@ -136,9 +156,42 @@ class PypiMirror
      */
     public function anchors(Repository $repository, MirroredPackage $mirrored): array
     {
+        // Rendered at most once per change to the document, like npm's
+        // packument and Composer's /p2: the key carries the digest, so an
+        // entry is superseded rather than invalidated. Without this every
+        // warm request decoded the whole PEP 691 payload to rebuild
+        // identical HTML.
+        $key = 'pypi:mirror:'.$mirrored->getKey().':'.hash('xxh128', implode('|', [
+            self::PAYLOAD_REVISION,
+            $repository->url('/pypi/'),
+            (string) $mirrored->digest,
+        ]));
+
+        $cached = cache()->get($key);
+
+        if (is_array($cached)) {
+            return array_values(array_map(strval(...), $cached));
+        }
+
+        $anchors = $this->buildAnchors($repository, $mirrored);
+
+        $ceiling = (int) config('registry.metadata_cache.max_kilobytes') * 1024;
+
+        if (strlen(implode('', $anchors)) <= $ceiling) {
+            cache()->put($key, $anchors, now()->addDays((int) config('registry.metadata_cache.days')));
+        }
+
+        return $anchors;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function buildAnchors(Repository $repository, MirroredPackage $mirrored): array
+    {
         $name = (string) $mirrored->name;
 
-        $document = json_decode((string) $mirrored->payload, true);
+        $document = json_decode((string) $mirrored->payload(), true);
 
         $anchors = [];
 

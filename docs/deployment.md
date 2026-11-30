@@ -243,6 +243,126 @@ everything working.
 Scheduler locking**. It is worth checking on a deployment nobody has looked at
 in a while, because nothing else will ever mention it.
 
+## Make the per-request boot cheap
+
+A `composer update` against this registry is hundreds of small requests, and
+each one re-boots the framework unless production is told not to. The app's
+own work per metadata request is a handful of indexed queries; on an untuned
+deployment the boot outweighs it many times over. Two things close most of
+that gap, and both belong in the deploy script, after `composer install` and
+before the server starts taking traffic:
+
+```
+php artisan optimize
+php artisan filament:optimize
+```
+
+`optimize` caches config, routes and events; `filament:optimize` caches the
+panel's components and Blade icons. Both caches are stale the moment the code
+changes, which is why they are rebuilt by the deploy rather than ever being
+run by hand. (On Laravel Cloud, the platform runs its own optimize — see the
+README's note about not running `optimize:clear` there.)
+
+The other half is opcache. The PHP that serves this app should run with:
+
+```
+opcache.enable=1
+opcache.validate_timestamps=0
+```
+
+`validate_timestamps=0` stops PHP stat-ing every source file on every request
+to see whether it changed; in exchange, a deploy must restart PHP-FPM (or
+reload the Octane/FrankenPHP workers) to pick up new code — which a deploy
+script that replaces code should be doing anyway. Installing dependencies with
+`composer install --classmap-authoritative --no-dev` on the same reasoning
+lets the autoloader skip the filesystem entirely.
+
+### Octane: boot once instead of per request
+
+Even a cached, opcached boot is work done a few hundred times per `composer
+update`. [Laravel Octane](https://laravel.com/docs/octane) boots the
+application once per worker and keeps it in memory, which takes the framework
+almost entirely out of the per-request cost. It is not required — PHP-FPM
+keeps working exactly as before, and hosts that cannot run a long-lived PHP
+process (shared hosting, serverless) simply skip this section — but it is the
+single largest latency win available to this app, precisely because the
+protocol endpoints are many small requests whose own work is a handful of
+indexed queries.
+
+It is opt-in at install time too (`composer.json` only suggests it):
+
+```
+composer require laravel/octane
+php artisan octane:install --server=frankenphp
+```
+
+FrankenPHP is the right server here because it is Caddy underneath — the same
+server the on-demand TLS endpoint (`/tls/ask`) was built for, so one process
+can terminate TLS, issue per-repository certificates and run the workers:
+
+```
+php artisan octane:start --host=0.0.0.0 --port=8000
+```
+
+The first run offers to download the `frankenphp` binary next to the app
+(gitignored). Supervise it like the queue worker — same systemd/Supervisor
+shape as below, `ExecStart` swapped for the line above — and on every deploy
+run `php artisan octane:reload` so the workers pick up the new code; with
+`opcache.validate_timestamps=0` nothing else will tell them.
+
+One sharp edge on that download: the static binary embeds its own PHP, on
+FrankenPHP's schedule rather than yours. The day after a new PHP minor ships,
+`latest` serves it — workers can then die during boot before serving a single
+request ("has not reached frankenphp_handle_request") while framework code
+catches up with the new version. If that happens, pin the newest FrankenPHP
+release whose embedded PHP matches what this app runs elsewhere, by fetching
+that release's binary from GitHub instead of accepting the download prompt.
+
+Worker mode keeps the app in memory between requests, so request state must
+not outlive its request. This app holds none: the one request-scoped service
+(`ActingCredential`, and the activity-log causer it sets) is bound `scoped()`,
+which Octane flushes between requests, and nothing in `app/` keeps mutable
+static state. Anything added later should follow the same rule — bind
+request-state `scoped()`, never `singleton()`, and it needs no Octane-specific
+handling.
+
+### Staying on SQLite under load
+
+The SQLite connection now ships with `journal_mode=wal`,
+`busy_timeout=5000` and `synchronous=normal`. WAL lets readers proceed while
+the single writer writes, and the busy timeout makes a second writer wait its
+turn instead of failing with `SQLITE_BUSY` — which matters here because the
+queue worker, the scheduler's locks, download recording and the cache store
+all share the one file on the shipped defaults. These are connection settings,
+not file settings: nothing to migrate, and `DB_BUSY_TIMEOUT`,
+`DB_JOURNAL_MODE` and `DB_SYNCHRONOUS` override them if a deployment knows
+better.
+
+### Let a CDN carry the public pages
+
+The public surface — package and repository pages, badges, README images,
+deck transcripts, the sitemap — answers anonymous requests with no session,
+no `Set-Cookie`, and `Cache-Control: public`, so any CDN or caching proxy in
+front of the registry can serve repeat visitors without the request ever
+reaching PHP. The capacity this buys costs nothing to run and scales with
+the CDN, not with the app.
+
+Two things make it safe to switch on:
+
+- A visitor who *does* hold a session cookie (an admin, a signed-in
+  customer) always gets a private, uncacheable response. Configure the CDN
+  the standard way — bypass the cache when the request carries cookies — and
+  both kinds of visitor see the right page.
+- A page in Presentation Mode hands out a session (its Livewire deck needs
+  one) and stays private automatically; everything else stays cookie-free.
+
+`PAGE_CACHE_SECONDS` (default 300) is the HTML and transcript TTL — it is
+also how stale a page may look after an edit or a release, so keep it short
+or purge on deploy; `0` turns the public header off entirely. Badges carry
+their own five-minute TTL, and README images follow
+`PAGE_ASSET_CACHE_MINUTES`, matching how long the app itself caches the
+bytes.
+
 ## The worker and the scheduler need a supervisor
 
 Both are long-running foreground processes, and **neither restarts itself**.

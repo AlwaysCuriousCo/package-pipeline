@@ -144,6 +144,15 @@ class SitemapController extends Controller
             // each mount, and each is a distinct URL a crawler can reach.
             ->with(['repositories' => $listed])
             ->whereHas('repositories', $listed)
+            // Only what the loop reads. Without a list every row drags its
+            // README source along — up to half a megabyte each, times ten
+            // thousand, to build URLs. The presentation bodies stay because
+            // whether slides.txt exists is read off them.
+            ->select([
+                'id', 'repository_id', 'name', 'updated_at', 'page_enabled',
+                'page_presentation', 'page_presentation_options',
+                'page_presentation_body', 'page_presentation_source_body',
+            ])
             ->orderBy('id')
             // Chunked because this is one query over a table that is allowed
             // to be enormous, answered for an anonymous request.

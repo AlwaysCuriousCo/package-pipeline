@@ -38,10 +38,18 @@ return [
             'database' => env('DB_DATABASE', database_path('database.sqlite')),
             'prefix' => '',
             'foreign_key_constraints' => env('DB_FOREIGN_KEYS', true),
-            'busy_timeout' => null,
-            'journal_mode' => null,
-            'synchronous' => null,
-            'transaction_mode' => 'DEFERRED',
+            // WAL lets readers proceed while the one writer writes, and the
+            // busy timeout makes a second writer wait instead of failing with
+            // SQLITE_BUSY — the queue worker, the scheduler and a download
+            // being recorded all share this file on the shipped defaults.
+            'busy_timeout' => env('DB_BUSY_TIMEOUT', 5000),
+            'journal_mode' => env('DB_JOURNAL_MODE', 'wal'),
+            'synchronous' => env('DB_SYNCHRONOUS', 'normal'),
+            // IMMEDIATE because a DEFERRED transaction that reads before it
+            // writes (downloads:prune tallies, then deletes) upgrades its lock
+            // mid-flight — and an upgrade that loses the race fails at once,
+            // ignoring busy_timeout entirely.
+            'transaction_mode' => 'IMMEDIATE',
         ],
 
         'mysql' => [

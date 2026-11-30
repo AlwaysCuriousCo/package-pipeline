@@ -2009,7 +2009,9 @@ class Package extends Model
             ->orderByDesc('order')
             ->orderByDesc('id')
             ->limit($limit)
-            ->get();
+            // The page's table prints three columns; without a list this
+            // hydrates fifty rows of `metadata` JSON to show none of it.
+            ->get(['id', 'package_id', 'version', 'released_at', 'archive_path']);
     }
 
     /**

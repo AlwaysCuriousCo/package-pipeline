@@ -45,6 +45,7 @@
         "phpunit/phpunit": "^12.5.12"
     },
     "suggest": {
+        "laravel/octane": "Serves the app from long-lived workers instead of booting per request — the single largest latency win for the protocol endpoints. Require it, run octane:install --server=frankenphp, and follow docs/deployment.md; without it the app runs under PHP-FPM as before.",
         "alwayscurious/filament-flux-theme": "Optional, separately licensed Filament theme. Register the repository it is served from, add your token to auth.json, and require it: the panel plugin registers itself on sight and the stylesheet import activates at build time. Without it the panel runs the stock Filament theme."
     },
     "autoload": {

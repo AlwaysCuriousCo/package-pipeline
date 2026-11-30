@@ -143,12 +143,25 @@ class WordPressController extends Controller
 
         $packages = $this->servedPackages($request, $kind, array_values($slugs))->keyBy('wordpress_slug');
 
+        // Every matched package's candidate releases in one query, instead of
+        // one query per installed slug — a site with thirty served plugins
+        // used to spend thirty of them per update check.
+        $releases = PackageVersion::query()
+            ->whereIn('package_id', $packages->pluck('id'))
+            ->where('is_dev', false)
+            ->whereNotNull('wordpress')
+            ->orderedByVersion()
+            ->get(['id', 'package_id', 'version', 'order', 'is_dev', 'released_at', 'wordpress'])
+            ->groupBy('package_id');
+
         $updates = [];
         $current = [];
 
         foreach ($slugs as $key => $slug) {
             $package = $packages->get($slug);
-            $release = $package instanceof Package ? $this->release($request, $package) : null;
+            $release = $package instanceof Package
+                ? $this->release($request, $package, $releases->get($package->id) ?? new Collection)
+                : null;
 
             if ($release === null) {
                 continue;
@@ -262,16 +275,24 @@ class WordPressController extends Controller
      * compares against the installed header, which would still say nothing
      * after the install, so the same update would come back on every check.
      * The sync already warns about such a release.
+     *
+     * The update check hands the candidates in, already fetched for every
+     * matched package at once; a single-slug caller leaves them to the
+     * per-package query this always ran.
+     *
+     * @param  Collection<int, PackageVersion>|null  $versions
      */
-    private function release(Request $request, Package $package): ?PackageVersion
+    private function release(Request $request, Package $package, ?Collection $versions = null): ?PackageVersion
     {
         $ceiling = $this->ceilings->ceilingFor($this->token($request), $package);
 
-        return $package->versions()
+        $candidates = $versions ?? $package->versions()
             ->where('is_dev', false)
             ->whereNotNull('wordpress')
             ->orderedByVersion()
-            ->get(['id', 'package_id', 'version', 'order', 'is_dev', 'released_at', 'wordpress'])
+            ->get(['id', 'package_id', 'version', 'order', 'is_dev', 'released_at', 'wordpress']);
+
+        return $candidates
             ->first(fn (PackageVersion $version): bool => filled($version->wordpress['version'] ?? null)
                 && preg_match('/(alpha|beta|rc|dev)/i', $version->version) !== 1
                 && $this->ceilings->permits($version, $ceiling));
@@ -291,6 +312,9 @@ class WordPressController extends Controller
         return $repository->packages()
             ->ofEcosystem(Ecosystem::Composer)
             ->visibleTo($this->token($request), $repository)
+            // The ceiling check reads composerRepository->public per package;
+            // loaded here as one query rather than lazily, one per slug.
+            ->with('composerRepository')
             // Both, always: clearing the kind keeps the slug for later, and
             // must stop serving the zips as well as the update answers.
             ->whereNotNull('wordpress_kind')

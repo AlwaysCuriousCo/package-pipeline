@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Pages;
 
 use App\Http\Controllers\Controller;
+use App\Http\Middleware\PageSession;
 use App\Models\Package;
 use App\Models\Repository;
 use App\Services\PackagePage;
@@ -43,6 +44,11 @@ class PackagePageController extends Controller
         // slides in it — shows the ordinary page rather than an error: the
         // visitor came for the package, and the panel says what went wrong.
         if ($package->hasPresentation() && ($deck = $this->presentations->compile($package)) !== null) {
+            // A deck is a Livewire component: its round trips need a session
+            // and the CSRF token it holds, which an anonymous visitor no
+            // longer gets from the middleware. @see PageSession
+            app(PageSession::class)->start($request);
+
             return view('pages.presentation', [
                 'package' => $package,
                 'presentation' => PackagePresentation::key($package),
@@ -80,13 +86,20 @@ class PackagePageController extends Controller
 
         abort_if($transcript === null, 404, 'This package page has no presentation.');
 
-        return response($transcript, 200, [
+        $headers = [
             'Content-Type' => 'text/plain; charset=utf-8',
             // Somebody else's markdown, at this origin: never sniffed into
             // anything a browser would run.
             'X-Content-Type-Options' => 'nosniff',
             'Link' => '<'.$package->pageUrl().'>; rel="canonical"',
-        ]);
+        ];
+
+        // As cacheable as the page whose deck it transcribes.
+        if (($seconds = (int) config('registry.pages.html_cache_seconds')) > 0) {
+            $headers['Cache-Control'] = 'public, max-age='.$seconds;
+        }
+
+        return response($transcript, 200, $headers);
     }
 
     /**

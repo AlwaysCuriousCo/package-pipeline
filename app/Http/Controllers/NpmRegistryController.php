@@ -15,6 +15,7 @@ use App\Services\ArchiveStore;
 use App\Services\CreateNpmVersion;
 use App\Services\Mirror\NpmMirror;
 use App\Support\NpmName;
+use Carbon\CarbonImmutable;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -42,6 +43,18 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
  */
 class NpmRegistryController extends Controller
 {
+    /**
+     * Bumped whenever the rendered packument changes shape; folded into the
+     * ETag and the payload-cache key so a deploy supersedes every entry.
+     */
+    private const PAYLOAD_REVISION = 1;
+
+    /**
+     * The Last-Modified floor — when PAYLOAD_REVISION last moved, for the
+     * client that revalidates by date alone. @see ComposerRepositoryController
+     */
+    private const REVISION_EPOCH = '2026-11-29T00:00:00Z';
+
     public function __construct(
         private readonly ArchiveStore $archives,
         private readonly NpmMirror $mirror,
@@ -51,10 +64,11 @@ class NpmRegistryController extends Controller
      * The packument — every version's manifest, the dist-tags, and the
      * tarball URLs. The one document `npm install` resolves from.
      *
-     * No conditional-request validators yet, unlike /p2: npm's client cache
-     * revalidates less aggressively than Composer's and correctness does not
-     * depend on them. ponytail: add the ETag/payload-cache pair from the
-     * Composer surface when a registry serves enough npm traffic to feel it.
+     * Conditional, in the Composer surface's exact shape: one aggregate over
+     * the version rows decides the validators, a 304 skips hydrating and
+     * re-rendering every manifest, and a full answer is rendered at most once
+     * per change because the payload cache is keyed by the ETag it was cut
+     * from — superseded, never invalidated.
      */
     public function packument(Request $request, string $name): JsonResponse|Response
     {
@@ -71,6 +85,68 @@ class NpmRegistryController extends Controller
             return $this->mirroredPackument($request, $repository, $name);
         }
 
+        $state = (array) $record->versions()
+            ->toBase()
+            ->selectRaw('count(*) as version_count, max(updated_at) as changed_at, coalesce(max(id), 0) as newest_id')
+            ->first();
+
+        abort_if((int) ($state['version_count'] ?? 0) === 0, 404, "Package {$name} has no published versions.");
+
+        $etag = hash('xxh128', implode('|', [
+            self::PAYLOAD_REVISION,
+            $repository->url('/npm/'),
+            $record->getKey(),
+            $record->updated_at?->getTimestamp() ?? 0,
+            // The body reads these off the package row; by value for the
+            // reason /p2 folds the name in — timestamps are second-resolution
+            // and the payload cache holds entries for days.
+            (string) $record->name,
+            (string) $record->description,
+            (string) $record->latest_version,
+            (int) ($state['version_count'] ?? 0),
+            (string) ($state['changed_at'] ?? ''),
+            (int) ($state['newest_id'] ?? 0),
+        ]));
+
+        $response = response('', 200, [
+            'Content-Type' => 'application/json',
+            // Private for the reason every Composer response is: what this
+            // URL answers depends on who asked.
+            'Cache-Control' => 'private, no-cache',
+            'Vary' => 'Authorization',
+        ]);
+
+        $changed = $state['changed_at'] ?? null;
+
+        $response->setLastModified(max(array_filter([
+            CarbonImmutable::parse(self::REVISION_EPOCH),
+            $record->updated_at,
+            $repository->updated_at,
+            is_string($changed) ? CarbonImmutable::parse($changed) : null,
+        ])));
+        $response->setEtag($etag, weak: true);
+
+        if ($response->isNotModified($request)) {
+            return $response;
+        }
+
+        return $response->setContent($this->payload($repository, $record, $etag));
+    }
+
+    /**
+     * The packument's bytes, rendered at most once per change — the key
+     * carries the validator, so an entry is superseded rather than busted.
+     */
+    private function payload(Repository $repository, Package $record, string $etag): string
+    {
+        $key = 'npm:packument:'.$record->getKey().":{$etag}";
+
+        $cached = cache()->get($key);
+
+        if (is_string($cached)) {
+            return $cached;
+        }
+
         $versions = [];
         $time = [];
 
@@ -82,8 +158,6 @@ class NpmRegistryController extends Controller
             }
         }
 
-        abort_if($versions === [], 404, "Package {$name} has no published versions.");
-
         // The stored name, not the URL's spelling, for the reason /p2 serves
         // it: the body must be a function of what is stored.
         $stored = (string) $record->name;
@@ -94,18 +168,19 @@ class NpmRegistryController extends Controller
             ? $record->latest_version
             : (string) array_key_last($versions);
 
-        return response()->json([
+        $json = json_encode([
             'name' => $stored,
             'description' => (string) $record->description,
             'dist-tags' => ['latest' => $latest],
             'versions' => $versions,
             'time' => (object) $time,
-        ], 200, [
-            // Private for the reason every Composer response is: what this
-            // URL answers depends on who asked.
-            'Cache-Control' => 'private, no-cache',
-            'Vary' => 'Authorization',
-        ]);
+        ], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+
+        if (strlen($json) <= (int) config('registry.metadata_cache.max_kilobytes') * 1024) {
+            cache()->put($key, $json, now()->addDays((int) config('registry.metadata_cache.days')));
+        }
+
+        return $json;
     }
 
     /**
@@ -382,11 +457,31 @@ class NpmRegistryController extends Controller
 
         abort_unless($mirrored instanceof MirroredPackage, 404, "Package {$name} is not served by this registry.");
 
-        return response($this->mirror->render($repository, $mirrored), 200, [
+        // Conditional on the digest of the upstream bytes, as the mirrored
+        // /p2 endpoint is: a 304 skips even the render-cache read.
+        $response = response('', 200, [
             'Content-Type' => 'application/json',
             'Cache-Control' => 'private, no-cache',
             'Vary' => 'Authorization',
         ]);
+
+        $response->setLastModified(max(array_filter([
+            CarbonImmutable::parse(self::REVISION_EPOCH),
+            $mirrored->changed_at,
+            $repository->updated_at,
+        ])));
+        $response->setEtag(hash('xxh128', implode('|', [
+            self::PAYLOAD_REVISION,
+            $repository->url('/npm/'),
+            (string) $mirrored->name,
+            (string) $mirrored->digest,
+        ])), weak: true);
+
+        if ($response->isNotModified($request)) {
+            return $response;
+        }
+
+        return $response->setContent($this->mirror->render($repository, $mirrored));
     }
 
     /**

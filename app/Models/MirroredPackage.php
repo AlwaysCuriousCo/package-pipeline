@@ -39,6 +39,19 @@ class MirroredPackage extends Model
     private const USE_RESOLUTION_MINUTES = 60;
 
     /**
+     * Every column but the payload: what the serving path selects, since a
+     * warm request decides freshness and validators without ever reading the
+     * (up to eight megabyte) document itself. payload() fetches it on demand.
+     *
+     * @var list<string>
+     */
+    public const WITHOUT_PAYLOAD = [
+        'id', 'upstream_id', 'name', 'is_dev', 'digest', 'upstream_etag',
+        'upstream_last_modified', 'fetched_at', 'changed_at', 'used_at',
+        'created_at', 'updated_at',
+    ];
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -64,10 +77,35 @@ class MirroredPackage extends Model
      *
      * A row with no payload is the negative cache: the upstream was asked and
      * said no, and that answer is worth remembering for a little while.
+     *
+     * Read off the digest rather than the payload, deliberately: the two are
+     * only ever written together (see each mirror's remember()), and the
+     * digest is a handful of bytes where the payload is megabytes — which is
+     * what lets the serving path hydrate rows without the payload at all.
      */
     public function found(): bool
     {
-        return $this->payload !== null;
+        return $this->digest !== null;
+    }
+
+    /**
+     * The stored upstream document, fetched on demand when this row was
+     * hydrated without it.
+     *
+     * The serving path reads everything about a document *except* its bytes —
+     * freshness, digest, validators — far more often than the bytes
+     * themselves, which are only needed to render a cache miss. Reading the
+     * attribute directly on a payload-less row would quietly answer null, so
+     * every reader goes through here instead.
+     */
+    public function payload(): ?string
+    {
+        if (! array_key_exists('payload', $this->attributes) && $this->exists) {
+            $this->attributes['payload'] = static::query()->whereKey($this->getKey())->toBase()->value('payload');
+            $this->syncOriginalAttribute('payload');
+        }
+
+        return $this->payload;
     }
 
     /**

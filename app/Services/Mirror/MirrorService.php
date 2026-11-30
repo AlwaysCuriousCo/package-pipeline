@@ -3,6 +3,7 @@
 namespace App\Services\Mirror;
 
 use App\Enums\Ecosystem;
+use App\Jobs\RefreshMirroredDocument;
 use App\Models\MirroredArchive;
 use App\Models\MirroredPackage;
 use App\Models\Package;
@@ -322,8 +323,10 @@ class MirrorService
      * The only way anything leaves an upstream that keeps its versions, and
      * the way to take back a pinned release that should not have been. A
      * single release is cut out of the stored document and the document's
-     * validators cleared, so the next request re-reads the upstream in full
-     * rather than being told by a 304 that nothing changed.
+     * validators cleared, so the refresh the next request queues re-reads
+     * the upstream in full rather than being told by a 304 that nothing
+     * changed. The cut itself is visible at once — the stale-serving request
+     * answers from the already-gutted document.
      *
      * @return int the archives deleted
      */
@@ -652,6 +655,25 @@ class MirrorService
             return $cached;
         }
 
+        // A stale document that is still held is served as it stands and
+        // re-asked about behind the response, where nobody is waiting. The
+        // trade is explicit: a build sees a copy up to one refresh older
+        // than the TTL promised, instead of some build each hour paying an
+        // upstream round trip — and every build paying it when the upstream
+        // is slow. A cached *absence* is not served this way, because the
+        // staleness that matters there is a package somebody just published,
+        // and that somebody is usually the person waiting on the request.
+        if ($cached instanceof MirroredPackage && $cached->found()) {
+            // After the response, for two reasons: the enqueue write is not
+            // worth having on the request path either, and on the `sync`
+            // queue a dispatch here would refresh the row *under* this
+            // response — whose lazy payload() read would then serve bytes
+            // newer than the validators already cut from the stale digest.
+            RefreshMirroredDocument::dispatch((int) $upstream->getKey(), $name, $dev)->afterResponse();
+
+            return $cached;
+        }
+
         $lock = Cache::lock("mirror:refresh:{$upstream->getKey()}:{$name}:".($dev ? 'dev' : 'stable'), self::REFRESH_LOCK_SECONDS);
 
         try {
@@ -675,13 +697,48 @@ class MirrorService
         }
     }
 
+    /**
+     * The background half of serve-stale-while-revalidating: the same
+     * refresh the request path runs, under the same lock, with nobody
+     * waiting on it.
+     *
+     * The lock is taken without blocking — whoever holds it is doing this
+     * exact work, and a second fetch would only duplicate the first.
+     *
+     * @see RefreshMirroredDocument
+     */
+    public function refreshStale(Upstream $upstream, string $name, bool $dev): void
+    {
+        $lock = Cache::lock("mirror:refresh:{$upstream->getKey()}:{$name}:".($dev ? 'dev' : 'stable'), self::REFRESH_LOCK_SECONDS);
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $current = $this->cachedPackage($upstream, $name, $dev);
+
+            if ($current instanceof MirroredPackage && $current->isFresh()) {
+                return;
+            }
+
+            $this->refresh($upstream, $current, $name, $dev);
+        } finally {
+            $lock->release();
+        }
+    }
+
     private function cachedPackage(Upstream $upstream, string $name, bool $dev): ?MirroredPackage
     {
         return MirroredPackage::query()
             ->where('upstream_id', $upstream->getKey())
             ->where('name', $name)
             ->where('is_dev', $dev)
-            ->first();
+            // Without the payload: a warm request settles freshness, the 304
+            // and the render-cache key from the row's small columns, and this
+            // query runs on every mirrored metadata and dist request. The few
+            // paths that need the bytes ask payload() for them.
+            ->first(MirroredPackage::WITHOUT_PAYLOAD);
     }
 
     /**
@@ -840,7 +897,7 @@ class MirrorService
      */
     private function keptInto(MirroredPackage $cached, string $name, array $document): string
     {
-        $previous = json_decode((string) $cached->payload, true);
+        $previous = json_decode((string) $cached->payload(), true);
 
         $kept = [];
 
@@ -980,7 +1037,7 @@ class MirrorService
     {
         $name = (string) $mirrored->name;
 
-        $document = json_decode((string) $mirrored->payload, true);
+        $document = json_decode((string) $mirrored->payload(), true);
 
         $versions = is_array($document) ? $this->versionsIn($document, $name) : null;
 

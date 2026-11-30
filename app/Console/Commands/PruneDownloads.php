@@ -52,15 +52,39 @@ class PruneDownloads extends Command
         }
 
         if (! $dryRun) {
-            // One transaction, because a crash between the tally and the
-            // delete is the one outcome that must not happen: half of it
-            // double-counts every pruned download, the other half loses it.
-            DB::transaction(function () use ($cutoff): void {
-                $this->tally('packages', 'package_id', $cutoff);
-                $this->tally('package_versions', 'package_version_id', $cutoff);
+            // Sliced by time rather than swept in one transaction: the first
+            // run of a long-lived registry deletes months of rows at once, and
+            // a single transaction over all of them holds the write lock —
+            // on SQLite, the only write lock — for the whole run, stalling
+            // every download being recorded meanwhile.
+            //
+            // What must stay atomic is the tally-then-delete pair, and it
+            // does, per slice: a crash between slices leaves earlier slices
+            // wholly done and later ones wholly untouched, never a pruned row
+            // that was not counted or a counted row that was not pruned.
+            $sliceRows = max(1, (int) config('registry.downloads.prune_slice_rows'));
 
-                Download::query()->where('created_at', '<', $cutoff)->delete();
-            });
+            do {
+                $boundary = Download::query()
+                    ->where('created_at', '<', $cutoff)
+                    ->orderBy('created_at')
+                    ->offset($sliceRows - 1)
+                    ->value('created_at');
+
+                // Rows sharing the boundary second ride along in the same
+                // slice, so a slice is "at least" the target size — what a
+                // time cutoff can promise, and all the lock budget needs.
+                $slice = $boundary === null
+                    ? $cutoff
+                    : min(Carbon::parse($boundary)->addSecond(), $cutoff);
+
+                DB::transaction(function () use ($slice): void {
+                    $this->tally('packages', 'package_id', $slice);
+                    $this->tally('package_versions', 'package_version_id', $slice);
+
+                    Download::query()->where('created_at', '<', $slice)->delete();
+                });
+            } while ($slice < $cutoff);
         }
 
         $this->components->info(sprintf(

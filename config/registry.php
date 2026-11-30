@@ -101,6 +101,10 @@ return [
 
     'downloads' => [
         'retention_days' => (int) env('DOWNLOAD_RETENTION_DAYS', 400),
+
+        // Rows per pruning transaction: the bound on how long one slice may
+        // hold the database's write lock, which on SQLite is the only one.
+        'prune_slice_rows' => (int) env('DOWNLOAD_PRUNE_SLICE_ROWS', 10000),
     ],
 
     /*
@@ -302,6 +306,14 @@ return [
     | or a chat, so an installation that sets nothing else should set this: a
     | link with no card beside it is a link most people do not click.
     |
+    | `pages.html_cache_seconds` is the `Cache-Control: public, max-age` sent
+    | on an anonymous page, badge-adjacent text and the sitemap — what lets a
+    | CDN or shared proxy absorb the public traffic. It is how stale a page
+    | may be seen after an edit or a release, so it is short by default; zero
+    | turns the header off and every response goes back to private. Visitors
+    | holding a session cookie always get a private response whatever this
+    | says. @see App\Http\Middleware\PageSession
+    |
     | `pages.markdown_cache_minutes` is how long a rendered README is reused.
     | Rendering is CommonMark over a document nobody edits between syncs, so
     | this is pure repetition avoided; entries are keyed by a hash of the
@@ -354,6 +366,7 @@ return [
     'page_image' => env('PAGE_IMAGE'),
 
     'pages' => [
+        'html_cache_seconds' => (int) env('PAGE_CACHE_SECONDS', 300),
         'markdown_cache_minutes' => (int) env('PAGE_MARKDOWN_CACHE_MINUTES', 1440),
         'max_body_kilobytes' => (int) env('PAGE_MAX_BODY_KB', 512),
         'asset_cache_minutes' => (int) env('PAGE_ASSET_CACHE_MINUTES', 1440),

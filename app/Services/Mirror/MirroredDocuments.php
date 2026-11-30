@@ -2,6 +2,7 @@
 
 namespace App\Services\Mirror;
 
+use App\Jobs\RefreshMirroredDocument;
 use App\Models\MirroredPackage;
 use App\Models\Upstream;
 use App\Support\HttpTimeouts;
@@ -56,6 +57,20 @@ class MirroredDocuments
             return $cached;
         }
 
+        // Serve-stale-while-revalidating, exactly as MirrorService::resolve()
+        // does it and for the same reasons: a held document answers the
+        // build now and the upstream is re-asked behind the response, while
+        // a cached absence still refreshes inline — the staleness that
+        // matters there is a package somebody just published.
+        if ($cached instanceof MirroredPackage && $cached->found()) {
+            // afterResponse for the reasons MirrorService::resolve() gives:
+            // the enqueue stays off the request path, and the `sync` queue
+            // must not refresh the row under the response being built.
+            RefreshMirroredDocument::dispatch((int) $upstream->getKey(), $name)->afterResponse();
+
+            return $cached;
+        }
+
         $lock = Cache::lock("mirror:refresh:{$upstream->getKey()}:{$name}", self::REFRESH_LOCK_SECONDS);
 
         try {
@@ -79,6 +94,37 @@ class MirroredDocuments
             // being down gets, for the same reason: waiting longer trades a
             // resolved build for a fresher document.
             return $cached;
+        }
+    }
+
+    /**
+     * The background half of serve-stale-while-revalidating: the refresh the
+     * request path would have run, under the same lock, with nobody waiting.
+     * Taken without blocking, because whoever holds the lock is doing this
+     * exact work.
+     *
+     * @param  Closure(?MirroredPackage): array{response: Response, body: ?string}  $fetch
+     *
+     * @see RefreshMirroredDocument
+     */
+    public function refreshStale(Upstream $upstream, string $name, Closure $fetch): void
+    {
+        $lock = Cache::lock("mirror:refresh:{$upstream->getKey()}:{$name}", self::REFRESH_LOCK_SECONDS);
+
+        if (! $lock->get()) {
+            return;
+        }
+
+        try {
+            $current = $this->cachedDocument($upstream, $name);
+
+            if ($current instanceof MirroredPackage && $current->isFresh()) {
+                return;
+            }
+
+            $this->refresh($upstream, $current, $name, $fetch);
+        } finally {
+            $lock->release();
         }
     }
 
@@ -199,7 +245,10 @@ class MirroredDocuments
             ->where('upstream_id', $upstream->getKey())
             ->where('name', $name)
             ->where('is_dev', false)
-            ->first();
+            // Without the payload, as MirrorService::cachedPackage() — the
+            // bytes are only needed to render a cache miss, and payload()
+            // fetches them then.
+            ->first(MirroredPackage::WITHOUT_PAYLOAD);
     }
 
     /**

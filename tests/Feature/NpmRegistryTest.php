@@ -134,6 +134,33 @@ class NpmRegistryTest extends TestCase
         $this->get((string) $tarball)->assertOk();
     }
 
+    public function test_the_packument_answers_304_to_the_validators_it_served(): void
+    {
+        $this->withToken($this->writeToken())
+            ->putJson('/npm/widgets', $this->publishDocument('widgets', '1.0.0'))
+            ->assertCreated();
+
+        $first = $this->getJson('/npm/widgets')->assertOk();
+
+        $etag = (string) $first->headers->get('ETag');
+        $lastModified = (string) $first->headers->get('Last-Modified');
+
+        $this->assertNotSame('', $etag);
+
+        $this->getJson('/npm/widgets', ['If-None-Match' => $etag])->assertStatus(304);
+        $this->getJson('/npm/widgets', ['If-Modified-Since' => $lastModified])->assertStatus(304);
+
+        // A new publish moves the validators, so the held copy stops 304ing.
+        $this->withToken($this->writeToken())
+            ->putJson('/npm/widgets', $this->publishDocument('widgets', '1.1.0'))
+            ->assertCreated();
+
+        $second = $this->getJson('/npm/widgets', ['If-None-Match' => $etag])->assertOk();
+
+        $this->assertNotSame($etag, (string) $second->headers->get('ETag'));
+        $this->assertSame('1.1.0', $second->json('dist-tags.latest'));
+    }
+
     public function test_a_scoped_name_answers_with_its_slash_encoded_as_npm_sends_it(): void
     {
         $this->withToken($this->writeToken())
