@@ -110,10 +110,13 @@ class PackageArchiveController extends Controller
 
         return $disk->download($release->archive_path, $filename, [
             'Content-Type' => $npm ? 'application/gzip' : 'application/zip',
-            // Public bytes at a stable address, so a shared cache is welcome
-            // to keep them: a version's archive never changes, and the URL
-            // names the version rather than a row id.
-            'Cache-Control' => 'public, max-age=3600',
+            // Never cached by anyone: a shared cache answering this URL would
+            // skip the download accounting above, and the unversioned "latest"
+            // address would go on serving the old archive after a release.
+            // This used to say `public`, which the session cookie on every
+            // response quietly cancelled; now that the route is cookie-free
+            // (@see routes/web.php) the header has to mean what it says.
+            'Cache-Control' => 'no-store',
         ]);
     }
 

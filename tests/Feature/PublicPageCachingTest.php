@@ -2,9 +2,11 @@
 
 namespace Tests\Feature;
 
+use App\Enums\PageDownloads;
 use App\Models\Package;
 use App\Models\Repository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
 /**
@@ -125,6 +127,22 @@ class PublicPageCachingTest extends TestCase
         $response->assertCookieMissing((string) config('session.cookie'));
 
         $this->assertStringContainsString('public', (string) $response->headers->get('Cache-Control'));
+    }
+
+    public function test_a_download_is_never_publicly_cacheable(): void
+    {
+        Storage::fake('dists')->put('packages/acme/widgets/v110.zip', 'zip-bytes');
+        config(['filesystems.dists' => 'dists']);
+
+        $this->package(['page_downloads' => PageDownloads::Latest])
+            ->versions()->first()?->update(['archive_path' => 'packages/acme/widgets/v110.zip']);
+
+        $response = $this->get('/p/acme/widgets/download')->assertOk();
+
+        // Cookie-free, but a CDN holding this response would skip the
+        // download accounting and pin "latest" to an old archive.
+        $response->assertCookieMissing((string) config('session.cookie'));
+        $this->assertStringContainsString('no-store', (string) $response->headers->get('Cache-Control'));
     }
 
     public function test_the_badge_the_sitemap_and_robots_answer_without_a_cookie(): void
