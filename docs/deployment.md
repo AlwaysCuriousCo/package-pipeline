@@ -338,6 +338,31 @@ not file settings: nothing to migrate, and `DB_BUSY_TIMEOUT`,
 `DB_JOURNAL_MODE` and `DB_SYNCHRONOUS` override them if a deployment knows
 better.
 
+### Let a CDN carry the public pages
+
+The public surface — package and repository pages, badges, README images,
+deck transcripts, the sitemap — answers anonymous requests with no session,
+no `Set-Cookie`, and `Cache-Control: public`, so any CDN or caching proxy in
+front of the registry can serve repeat visitors without the request ever
+reaching PHP. The capacity this buys costs nothing to run and scales with
+the CDN, not with the app.
+
+Two things make it safe to switch on:
+
+- A visitor who *does* hold a session cookie (an admin, a signed-in
+  customer) always gets a private, uncacheable response. Configure the CDN
+  the standard way — bypass the cache when the request carries cookies — and
+  both kinds of visitor see the right page.
+- A page in Presentation Mode hands out a session (its Livewire deck needs
+  one) and stays private automatically; everything else stays cookie-free.
+
+`PAGE_CACHE_SECONDS` (default 300) is the HTML and transcript TTL — it is
+also how stale a page may look after an edit or a release, so keep it short
+or purge on deploy; `0` turns the public header off entirely. Badges carry
+their own five-minute TTL, and README images follow
+`PAGE_ASSET_CACHE_MINUTES`, matching how long the app itself caches the
+bytes.
+
 ## The worker and the scheduler need a supervisor
 
 Both are long-running foreground processes, and **neither restarts itself**.

@@ -22,8 +22,12 @@ use App\Http\Controllers\SbomExportController;
 use App\Http\Controllers\SourceConnectionController;
 use App\Http\Controllers\SsoController;
 use App\Http\Controllers\VersionArchiveController;
+use App\Http\Middleware\PageSession;
 use App\Http\Middleware\ResolveComposerRepository;
+use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
+use Illuminate\Session\Middleware\StartSession;
 use Illuminate\Support\Facades\Route;
+use Illuminate\View\Middleware\ShareErrorsFromSession;
 
 /*
  * The public pages: what this registry publishes to somebody with no account
@@ -38,22 +42,37 @@ use Illuminate\Support\Facades\Route;
  * middleware, doing the same job for the same reason.
  *
  * Inside the `web` group, unlike the Composer endpoints: these are pages, a
- * browser is the client, and a session is what it already expects to hold.
+ * browser is the client — but a session is something a visitor brings rather
+ * than something every request is given. The HTML pages swap StartSession for
+ * PageSession (see that class: resumed for a visitor holding a cookie, never
+ * started for one holding none, so the anonymous page is CDN-cacheable), and
+ * the rest answer with no session at all, like the protocol endpoints — a
+ * badge or an image embedded in a README is fetched by clients that will
+ * never send a cookie back, and the Set-Cookie was the one thing stopping
+ * their `public` cache headers from working.
  *
  * Throttled because every one of them is anonymous and none is cheap — a page
  * renders markdown and a download moves an archive.
  */
-$pages = function (): void {
-    Route::get('/', RepositoryPageController::class)->name('repository');
+$stateful = [StartSession::class, ShareErrorsFromSession::class, PreventRequestForgery::class];
+
+$pages = function () use ($stateful): void {
+    Route::get('/', RepositoryPageController::class)
+        ->withoutMiddleware($stateful)
+        ->middleware(PageSession::class)
+        ->name('repository');
 
     Route::get('/p/{vendor}/{package}', PackagePageController::class)
         // Greedy, as the metadata route is: a package name may contain dots.
         ->where('package', '[^/]+')
+        ->withoutMiddleware($stateful)
+        ->middleware(PageSession::class)
         ->name('package');
 
     // A Presentation Mode deck as plain text. @see PackagePageController::slides()
     Route::get('/p/{vendor}/{package}/slides.txt', [PackagePageController::class, 'slides'])
         ->where('package', '[^/]+')
+        ->withoutMiddleware($stateful)
         ->name('slides');
 
     // An image from the package's repository, re-served by this registry.
@@ -63,12 +82,14 @@ $pages = function (): void {
     Route::get('/p/{vendor}/{package}/asset/{path}', PackageAssetController::class)
         ->where('package', '[^/]+')
         ->where('path', '.*')
+        ->withoutMiddleware($stateful)
         ->name('asset');
 
     // A README badge: version, downloads, license or php. @see PackageBadgeController
     Route::get('/p/{vendor}/{package}/badge/{kind}.svg', PackageBadgeController::class)
         ->where('package', '[^/]+')
         ->where('kind', '[a-z]+')
+        ->withoutMiddleware($stateful)
         ->name('badge');
 
     // The archive a page's download button points at. No version segment
@@ -77,6 +98,7 @@ $pages = function (): void {
     Route::get('/p/{vendor}/{package}/download/{version?}', PackageArchiveController::class)
         ->where('package', '[^/]+')
         ->where('version', '[^/]+')
+        ->withoutMiddleware($stateful)
         ->name('download');
 };
 
@@ -93,8 +115,12 @@ Route::middleware(['throttle:pages', ResolveComposerRepository::class])
 // Where the pages get found. Both answer whether or not the sitemap is
 // enabled — a 404 on robots.txt is read by some crawlers as permission to
 // crawl everything. See SitemapController.
-Route::get('/sitemap.xml', [SitemapController::class, 'sitemap'])->name('sitemap');
-Route::get('/robots.txt', [SitemapController::class, 'robots'])->name('robots');
+Route::get('/sitemap.xml', [SitemapController::class, 'sitemap'])
+    ->withoutMiddleware($stateful)
+    ->name('sitemap');
+Route::get('/robots.txt', [SitemapController::class, 'robots'])
+    ->withoutMiddleware($stateful)
+    ->name('robots');
 
 // The landing point for the password link `admin:create`, `user:add` and
 // `user:reset-password` print. One opaque segment and no query string, so the
