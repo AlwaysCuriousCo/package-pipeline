@@ -155,6 +155,26 @@ class PackageWebhookRegistrationTest extends TestCase
         });
     }
 
+    public function test_a_credential_without_advisory_access_still_gets_a_hook_for_the_sync_events(): void
+    {
+        Http::fake([
+            'api.github.com/repos/acme/widgets/hooks' => Http::sequence()
+                ->push(['message' => 'Validation Failed'], 422)
+                ->push(['id' => 8675309], 201),
+        ]);
+
+        $package = Package::factory()->create([
+            'repository' => 'https://github.com/acme/widgets',
+            'source_id' => $this->tokenSource()->id,
+        ]);
+
+        app(WebhookRegistrar::class)->register($package);
+
+        $this->assertSame(8675309, $package->refresh()->webhook_id);
+        Http::assertSent(fn ($request): bool => str_ends_with($request->url(), '/hooks')
+            && $request['events'] === ['push', 'create', 'delete']);
+    }
+
     /**
      * The secret is the whole of the authentication on an incoming delivery,
      * so it must not be sitting in the database in the clear.

@@ -29,6 +29,8 @@ the fourth changes what `composer audit` says about one:
 | `delete` | a branch or tag was removed | syncs, which prunes the version |
 | `repository_advisory` | a maintainer published a security advisory on the repository | syncs, which imports it — see [Security advisories from GitHub](github-app.md#security-advisories-from-github) |
 
+A credential without advisory access gets its hook refused when it asks for
+`repository_advisory`, so the hook is then created with the other three alone.
 Hooks created before `repository_advisory` was added keep their three events;
 advisories on those repositories still arrive with the next push or the hourly
 sync. Recreate the hook (turn auto-sync off and on) to get them immediately.
