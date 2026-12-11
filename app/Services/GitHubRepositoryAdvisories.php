@@ -88,7 +88,9 @@ class GitHubRepositoryAdvisories
      */
     private function attributes(Package $package, array $advisory): ?array
     {
-        $ranges = collect($advisory['vulnerabilities'] ?? [])
+        $vulnerabilities = is_array($advisory['vulnerabilities'] ?? null) ? $advisory['vulnerabilities'] : [];
+
+        $ranges = collect($vulnerabilities)
             ->filter(fn ($v): bool => is_array($v)
                 && strtolower((string) data_get($v, 'package.ecosystem')) === 'composer'
                 && strtolower((string) data_get($v, 'package.name')) === strtolower((string) $package->name))
