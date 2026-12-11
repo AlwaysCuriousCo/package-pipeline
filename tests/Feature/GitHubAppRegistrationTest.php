@@ -334,8 +334,8 @@ class GitHubAppRegistrationTest extends TestCase
         $this->assertSame(route('sources.github.callback'), $manifest['setup_url']);
         $this->assertTrue($manifest['setup_on_update']);
         $this->assertFalse($manifest['public']);
-        $this->assertSame(['contents' => 'read', 'metadata' => 'read'], $manifest['default_permissions']);
-        $this->assertSame(['push', 'create', 'delete'], $manifest['default_events']);
+        $this->assertSame(['contents' => 'read', 'metadata' => 'read', 'repository_advisories' => 'read'], $manifest['default_permissions']);
+        $this->assertSame(['push', 'create', 'delete', 'repository_advisory'], $manifest['default_events']);
     }
 
     public function test_a_personal_app_is_registered_on_the_users_own_settings(): void

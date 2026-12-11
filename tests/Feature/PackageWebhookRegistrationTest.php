@@ -151,7 +151,7 @@ class PackageWebhookRegistrationTest extends TestCase
                 && $request['config']['url'] === $package->webhookUrl()
                 && $request['config']['content_type'] === 'json'
                 && $request['config']['secret'] === $package->webhook_secret
-                && $request['events'] === ['push', 'create', 'delete'];
+                && $request['events'] === ['push', 'create', 'delete', 'repository_advisory'];
         });
     }
 

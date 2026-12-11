@@ -19,13 +19,19 @@ takes and how a delivery proves it is genuine:
 
 ## GitHub
 
-Three events are subscribed, and each one changes what a version resolves to:
+Four events are subscribed. The first three change what a version resolves to;
+the fourth changes what `composer audit` says about one:
 
 | Event | What it means | What it does here |
 | --- | --- | --- |
 | `push` | a new tag, or a commit on a branch | syncs — this is most releases |
 | `create` | a branch or tag was created | syncs |
 | `delete` | a branch or tag was removed | syncs, which prunes the version |
+| `repository_advisory` | a maintainer published a security advisory on the repository | syncs, which imports it — see [Security advisories from GitHub](github-app.md#security-advisories-from-github) |
+
+Hooks created before `repository_advisory` was added keep their three events;
+advisories on those repositories still arrive with the next push or the hourly
+sync. Recreate the hook (turn auto-sync off and on) to get them immediately.
 
 `push` is the one that matters most and the one that is easy to leave out. A
 commit landing on `main` changes what `dev-main` resolves to, and that is a

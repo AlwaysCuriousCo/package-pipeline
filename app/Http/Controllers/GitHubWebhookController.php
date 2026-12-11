@@ -34,7 +34,9 @@ class GitHubWebhookController extends Controller
      * app-level webhook receives whatever it was subscribed to, which is not
      * ours to narrow — is acknowledged and dropped.
      */
-    private const HANDLED_EVENTS = ['push', 'create', 'delete'];
+    // `repository_advisory` fires when a maintainer publishes one; the sync
+    // it wakes ends by importing the repository's advisories.
+    private const HANDLED_EVENTS = ['push', 'create', 'delete', 'repository_advisory'];
 
     /**
      * A delivery from the GitHub App's own webhook, covering every

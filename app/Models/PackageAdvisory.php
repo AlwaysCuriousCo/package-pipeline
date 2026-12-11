@@ -16,11 +16,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * what makes `composer audit` — and the audit Composer 2.9+ runs during
  * `composer update` — say anything at all about a package served from here.
  *
- * Rows are recorded by hand today. The `source` column is what lets an
- * importer for an external feed share the table later without having to tell
- * the two apart by guesswork.
+ * Rows are recorded by hand (`source` null) or imported from the package's own
+ * GitHub repository advisories (`source` GitHubRepositoryAdvisories::SOURCE,
+ * `remote_id` the GHSA). The importer only ever touches its own rows.
  */
-#[Fillable(['advisory_id', 'source', 'title', 'affected_versions', 'cve', 'link', 'severity', 'reported_at'])]
+#[Fillable(['advisory_id', 'source', 'remote_id', 'title', 'affected_versions', 'cve', 'link', 'severity', 'reported_at'])]
 class PackageAdvisory extends Model
 {
     /** @use HasFactory<PackageAdvisoryFactory> */
@@ -34,7 +34,7 @@ class PackageAdvisory extends Model
      */
     protected function auditedAttributes(): array
     {
-        return ['package_id', 'advisory_id', 'title', 'affected_versions', 'severity', 'cve', 'link', 'reported_at', 'source'];
+        return ['package_id', 'advisory_id', 'title', 'affected_versions', 'severity', 'cve', 'link', 'reported_at', 'source', 'remote_id'];
     }
 
     /**
@@ -94,7 +94,7 @@ class PackageAdvisory extends Model
             // `advisoryId` is not what that lookup reads.
             'sources' => [[
                 'name' => $this->source ?? config('app.name'),
-                'remoteId' => $this->advisory_id,
+                'remoteId' => $this->remote_id ?? $this->advisory_id,
             ]],
             'reportedAt' => $this->reported_at->toIso8601String(),
             // Composer reads these three as optional and tolerates nulls, so

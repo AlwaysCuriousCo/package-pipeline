@@ -22,9 +22,9 @@ use InvalidArgumentException;
  */
 class GitHubAppManifest
 {
-    public const EVENTS = ['push', 'create', 'delete'];
+    public const EVENTS = ['push', 'create', 'delete', 'repository_advisory'];
 
-    public const PERMISSIONS = ['contents' => 'read', 'metadata' => 'read'];
+    public const PERMISSIONS = ['contents' => 'read', 'metadata' => 'read', 'repository_advisories' => 'read'];
 
     public function __construct(public readonly string $name, public readonly bool $public = false) {}
 

@@ -28,7 +28,7 @@ class GitHubClient implements RepositoryClient
      * The events a repository webhook subscribes to. Kept next to the code
      * that creates one so the app's own webhook can be documented to match.
      */
-    public const WEBHOOK_EVENTS = ['push', 'create', 'delete'];
+    public const WEBHOOK_EVENTS = ['push', 'create', 'delete', 'repository_advisory'];
 
     private readonly RefListingCache $listings;
 
@@ -160,6 +160,50 @@ class GitHubClient implements RepositoryClient
         throw_unless(str_contains($contentType, 'zip'), new RuntimeException(
             "GitHub returned '{$contentType}' instead of a zip archive for {$this->repositoryPath}@{$ref}."
         ));
+    }
+
+    /**
+     * The repository's published security advisories, as GitHub returns them.
+     *
+     * Null when the credential cannot read them — a GitHub App installed
+     * before it asked for `repository_advisories: read`, or a token without
+     * that scope. GitHub answers 403 or 404 for both, and the caller must tell
+     * "could not look" from "there are none", because the second clears rows.
+     *
+     * @return list<array<string, mixed>>|null
+     */
+    public function repositoryAdvisories(): ?array
+    {
+        $advisories = [];
+        $url = "/repos/{$this->repositoryPath}/security-advisories";
+        $query = ['state' => 'published', 'per_page' => self::PER_PAGE];
+
+        for ($page = 1; $url !== null; $page++) {
+            throw_if($page > self::MAX_PAGES, new RuntimeException(
+                "{$this->repositoryPath} has more than ".self::MAX_PAGES * self::PER_PAGE.' advisories; refusing a partial list.'
+            ));
+
+            $response = $this->request()->get($url, $query);
+
+            if (in_array($response->status(), [403, 404], true) && ! RateLimited::from($response, 'GitHub')) {
+                return null;
+            }
+
+            $items = $this->ok($response)->json();
+
+            throw_unless(is_array($items) && array_is_list($items), new RuntimeException(
+                "GitHub answered {$this->repositoryPath}'s advisory list with something other than a list."
+            ));
+
+            array_push($advisories, ...$items);
+
+            // Cursor-paginated: the next page is only reachable through Link.
+            preg_match('/<([^>]+)>;\s*rel="next"/', (string) $response->header('Link'), $next);
+            $url = $next[1] ?? null;
+            $query = [];
+        }
+
+        return $advisories;
     }
 
     /**

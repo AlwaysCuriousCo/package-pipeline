@@ -253,7 +253,8 @@ reported nothing" and "nobody checked" are indistinguishable at the consumer's
 end, so the failure would be silent and permanent. Pointing a project at this
 registry must not make it less safe than pointing it at packagist.org did.
 
-Names this registry publishes are answered from its own advisory rows and are
+Names this registry publishes are answered from its own advisory rows — recorded
+in the panel or imported from the package's GitHub repository advisories — and are
 never asked about upstream — an upstream has no business making claims about
 your packages. Answers are cached for a few minutes (`MIRROR_ADVISORY_TTL_MINUTES`),
 because an audit runs on every build and the feed behind the answer is itself

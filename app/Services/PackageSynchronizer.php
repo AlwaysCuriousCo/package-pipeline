@@ -43,6 +43,7 @@ class PackageSynchronizer
         private readonly PackagePage $pages = new PackagePage,
         private readonly PackagePresentation $presentations = new PackagePresentation,
         private readonly WordPressArchive $wordpress = new WordPressArchive,
+        private readonly GitHubRepositoryAdvisories $advisories = new GitHubRepositoryAdvisories,
     ) {}
 
     /**
@@ -358,6 +359,11 @@ class PackageSynchronizer
         if ($package->hasPresentation()) {
             $this->presentations->refresh($package, $describing?->reference);
         }
+
+        // Advisories the maintainer published on the repository itself. Every
+        // sync, not only ones that moved a ref: GitHub sends no event when an
+        // advisory is edited or withdrawn, so the hourly sync is what notices.
+        $this->advisories->refresh($package);
 
         return $this->outcome($known, $versions->pluck('is_dev', 'version')->all());
     }
