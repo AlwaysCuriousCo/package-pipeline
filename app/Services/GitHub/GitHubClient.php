@@ -200,7 +200,9 @@ class GitHubClient implements RepositoryClient
             // Cursor-paginated: the next page is only reachable through Link.
             preg_match('/<([^>]+)>;\s*rel="next"/', (string) $response->header('Link'), $next);
             $url = $next[1] ?? null;
-            $query = [];
+            // Null, not []: an empty query option would strip the cursor the
+            // Link URL carries and read page one again.
+            $query = null;
         }
 
         return $advisories;
@@ -213,28 +215,46 @@ class GitHubClient implements RepositoryClient
      * subscribed: a new tag or branch (`create`), a moved one (`push` — which
      * is also what a new commit on an existing branch is), and a removed one
      * (`delete`). Anything wider would be deliveries we throw away.
+     *
+     * `repository_advisory` is asked for too, so a published advisory is
+     * imported at once. A credential without advisory access gets the hook
+     * refused outright (422), so that one is retried without it: advisories
+     * then arrive with the next push or hourly sync instead.
      */
     public function createWebhook(string $url, string $secret): int
     {
-        $id = $this->ok($this->request()
-            ->post("/repos/{$this->repositoryPath}/hooks", [
-                'name' => 'web',
-                'active' => true,
-                'events' => self::WEBHOOK_EVENTS,
-                'config' => [
-                    'url' => $url,
-                    'content_type' => 'json',
-                    'secret' => $secret,
-                    'insecure_ssl' => '0',
-                ],
-            ]))
-            ->json('id');
+        $response = $this->postWebhook($url, $secret, self::WEBHOOK_EVENTS);
+
+        if ($response->status() === 422) {
+            $response = $this->postWebhook($url, $secret, array_values(array_diff(self::WEBHOOK_EVENTS, ['repository_advisory'])));
+        }
+
+        $id = $this->ok($response)->json('id');
 
         throw_unless(is_int($id), new RuntimeException(
             "GitHub accepted the webhook on {$this->repositoryPath} but returned no id for it."
         ));
 
         return $id;
+    }
+
+    /**
+     * @param  list<string>  $events
+     */
+    private function postWebhook(string $url, string $secret, array $events): Response
+    {
+        return $this->request()
+            ->post("/repos/{$this->repositoryPath}/hooks", [
+                'name' => 'web',
+                'active' => true,
+                'events' => $events,
+                'config' => [
+                    'url' => $url,
+                    'content_type' => 'json',
+                    'secret' => $secret,
+                    'insecure_ssl' => '0',
+                ],
+            ]);
     }
 
     /**

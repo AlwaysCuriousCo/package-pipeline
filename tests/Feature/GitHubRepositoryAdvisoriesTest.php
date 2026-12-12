@@ -129,6 +129,26 @@ class GitHubRepositoryAdvisoriesTest extends TestCase
         $this->assertSame(1, $package->advisories()->count());
     }
 
+    public function test_every_page_of_advisories_is_read(): void
+    {
+        $next = 'https://api.github.com/repos/acme/widgets/security-advisories?state=published&per_page=100&after=CURSOR';
+
+        Http::fake(function ($request) use ($next) {
+            return str_contains($request->url(), 'after=CURSOR')
+                ? Http::response([$this->advisory(['ghsa_id' => 'GHSA-page-two'])])
+                : Http::response([$this->advisory()], 200, ['Link' => "<{$next}>; rel=\"next\""]);
+        });
+
+        $package = $this->package();
+
+        app(GitHubRepositoryAdvisories::class)->refresh($package);
+
+        $this->assertEqualsCanonicalizing(
+            ['GHSA-xxxx-yyyy-zzzz', 'GHSA-page-two'],
+            $package->advisories()->pluck('remote_id')->all(),
+        );
+    }
+
     public function test_one_ghsa_covering_two_packages_of_a_monorepo_gives_each_its_own_row(): void
     {
         $widgets = $this->package();
