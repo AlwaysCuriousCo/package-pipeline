@@ -81,8 +81,8 @@ New GitHub App** (on the organisation that will own it):
 | Webhook URL | `<APP_URL>/incoming/github` |
 | Webhook secret | a long random string, also set as `GITHUB_APP_WEBHOOK_SECRET` |
 
-Subscribe the app to **Push**, **Branch or tag creation** and **Branch or tag
-deletion** under **Permissions & events**. That one webhook covers every
+Subscribe the app to **Push**, **Branch or tag creation**, **Branch or tag
+deletion** and **Repository advisory** under **Permissions & events**. That one webhook covers every
 repository in every installation, so packages sync themselves the moment
 something is pushed.
 
@@ -96,6 +96,8 @@ Repository permissions — read-only is enough for syncing and serving dists:
 
 - **Contents**: Read-only
 - **Metadata**: Read-only (mandatory)
+- **Repository security advisories**: Read-only — see
+  [Security advisories from GitHub](#security-advisories-from-github)
 
 These are not optional polish. GitHub only offers a repository picker for apps
 that ask for at least one repository permission, so an app registered without
@@ -217,3 +219,28 @@ is not possible; the token has to be rotated by hand before it expires.
 
 A package with no source gets one attached on save when a connected source owns
 its repository URL. A source picked (or cleared) by hand is never overwritten.
+
+## Security advisories from GitHub
+
+Advisories a maintainer publishes on a package's own GitHub repository
+(**Security → Advisories**) are imported at the end of every sync and served
+through `/security-advisories`, so `composer audit` reports them the moment
+they are published — no wait for GitHub to review them into its global
+Advisory Database. Packagist.org started doing the same on 10 December 2026.
+
+- **When.** Publishing fires the `repository_advisory` webhook, which syncs.
+  GitHub sends nothing when an advisory is edited or withdrawn, so the next
+  sync — a push, or the hourly schedule — picks that up.
+- **What is taken.** Only advisories that list the Composer ecosystem, this
+  package's exact name, and a vulnerable version range. A repository cannot
+  publish advisories for a package it does not serve here.
+- **How it appears.** Source `GitHubRepository`, with the GHSA as the remote id,
+  so `composer audit --ignore GHSA-…` and `policy.advisories.ignore-id` work.
+  Each package gets its own `PPSA-…` id, which is stable across re-imports.
+- **Edits.** Imported rows are the repository's: an edit in the panel is
+  overwritten on the next sync. Fix the advisory on GitHub instead. Advisories
+  recorded by hand are never touched by the import.
+- **Access.** Needs **Repository security advisories: Read-only** on the app,
+  or that scope on a token. An app registered before this was added must have
+  the permission added and the request accepted on each installation; until
+  then the import is skipped and nothing already imported is removed.

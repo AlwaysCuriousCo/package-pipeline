@@ -185,7 +185,7 @@ composer config http-basic.packages.example.com token pp_your-token
 composer require acme/core
 ```
 
-Composer will resolve versions from the registry and download dists through it; every zipball is served from the archive stored at sync time (and verified against its published `shasum`), so the provider is never in the download path. `composer audit` works too — the registry answers the advisory endpoint for the packages it serves, from advisories recorded against them in the panel.
+Composer will resolve versions from the registry and download dists through it; every zipball is served from the archive stored at sync time (and verified against its published `shasum`), so the provider is never in the download path. `composer audit` works too — the registry answers the advisory endpoint for the packages it serves, from advisories recorded against them in the panel and those the maintainer publishes on the package's GitHub repository (see [docs/github-app.md](docs/github-app.md#security-advisories-from-github)).
 
 Each package's admin page prints both configuration lines with its own name and repository URL already filled in.
 

@@ -87,6 +87,19 @@ class GitHubWebhookTest extends TestCase
         );
     }
 
+    public function test_a_published_repository_advisory_queues_a_sync(): void
+    {
+        $package = $this->package();
+
+        $this->deliver('repository_advisory', [
+            'action' => 'published',
+            'repository_advisory' => ['ghsa_id' => 'GHSA-aaaa-bbbb-cccc'],
+            'repository' => ['full_name' => 'acme/widgets'],
+        ])->assertAccepted()->assertJsonPath('status', 'accepted');
+
+        Queue::assertPushed(SyncPackageJob::class, fn (SyncPackageJob $job): bool => $job->package->is($package));
+    }
+
     public function test_a_delivery_is_recorded_on_the_package(): void
     {
         $package = $this->package();
