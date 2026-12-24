@@ -16,6 +16,7 @@ use Filament\Forms\Components\Select;
 use Filament\Forms\Components\TagsInput;
 use Filament\Forms\Components\Textarea;
 use Filament\Forms\Components\TextInput;
+use Filament\Forms\Components\TextInput\Actions\CopyAction;
 use Filament\Forms\Components\Toggle;
 use Filament\Infolists\Components\TextEntry;
 use Filament\Notifications\Notification;
@@ -24,6 +25,7 @@ use Filament\Schemas\Components\Utilities\Get;
 use Filament\Schemas\Schema;
 use Filament\Support\Enums\FontFamily;
 use Filament\Support\Icons\Heroicon;
+use Illuminate\Support\Js;
 use Illuminate\Validation\Rules\Unique;
 
 class RepositoryForm
@@ -81,6 +83,7 @@ class RepositoryForm
                 TextInput::make('path')
                     ->label('URL path')
                     ->prefix(url('/r').'/')
+                    ->suffixAction(self::copyUrlAction())
                     // The default repository is the one exception: it is
                     // served at the site root and created by the system, so
                     // its (null) path is shown but never edited — retyping it
@@ -129,6 +132,30 @@ class RepositoryForm
                     ->rows(3)
                     ->columnSpanFull(),
             ]);
+    }
+
+    /**
+     * Copies the whole URL the path field spells out, prefix included —
+     * Filament's own copyable() would copy only the path typed into it.
+     *
+     * The saved URL rather than the input's current text, so an edit that has
+     * not been saved never puts an address on the clipboard that answers 404.
+     */
+    private static function copyUrlAction(): CopyAction
+    {
+        return CopyAction::make('copyUrl')
+            ->label('Copy URL')
+            ->visible(fn (?Repository $record): bool => $record !== null)
+            ->alpineClickHandler(function (Repository $record): string {
+                // Cloned, because addressedByPath() marks the instance and the
+                // install command below still wants the repository's own host.
+                $url = Js::from((clone $record)->addressedByPath()->url());
+
+                return <<<JS
+                    window.navigator.clipboard.writeText({$url})
+                    \$tooltip('URL copied', { theme: \$store.theme, timeout: 2000 })
+                    JS;
+            });
     }
 
     /**

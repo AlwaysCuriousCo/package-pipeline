@@ -17,6 +17,7 @@ use Filament\Actions\Testing\TestAction;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Js;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 use Tests\TestCase;
@@ -68,6 +69,30 @@ class RepositoryResourceTest extends TestCase
         Livewire::test(ListRepositories::class)
             ->assertSee('/ (registry root)')
             ->assertDontSee('/r/');
+    }
+
+    public function test_the_url_path_field_copies_the_whole_url(): void
+    {
+        config(['app.url' => 'https://packages.example.com']);
+
+        $copies = fn (string $url): string => 'clipboard.writeText('.Js::from($url).')';
+
+        // By path even when the repository has a host of its own: the field
+        // shows the /r/ address, so that is the one it copies.
+        $named = Repository::factory()->create(['path' => 'internal', 'host' => 'composer.example.com']);
+
+        Livewire::test(EditRepository::class, ['record' => $named->getKey()])
+            ->assertSee($copies('https://packages.example.com/r/internal'), false)
+            ->assertSee('composer https://composer.example.com');
+
+        // The default repository has no path; its URL is the registry root.
+        Livewire::test(EditRepository::class, ['record' => Repository::default()->getKey()])
+            ->assertSee($copies('https://packages.example.com'), false)
+            ->assertDontSee($copies('https://packages.example.com/r/'), false);
+
+        // Nothing is served yet while a repository is being created.
+        Livewire::test(CreateRepository::class)
+            ->assertDontSee('Copy URL');
     }
 
     public function test_upstreams_are_configured_on_the_repository(): void
