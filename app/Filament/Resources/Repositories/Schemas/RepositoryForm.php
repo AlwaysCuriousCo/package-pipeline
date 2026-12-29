@@ -178,7 +178,9 @@ class RepositoryForm
                     ->copyMessage('Command copied'),
                 TextEntry::make('connect_auth')
                     ->label('2. Authenticate (this repository is private)')
-                    ->visible(fn (Repository $record): bool => ! $record->public)
+                    // Null on the create form: Filament asks this even though
+                    // the section around it is hidden there.
+                    ->visible(fn (?Repository $record): bool => $record !== null && ! $record->public)
                     ->state(fn (Repository $record): string => NewToken::composerCommandFor('<username>', '<access token>', host: parse_url($record->url(), PHP_URL_HOST)))
                     ->fontFamily(FontFamily::Mono)
                     ->copyable()
