@@ -263,11 +263,13 @@ class MetricsTest extends TestCase
 
         Package::factory()->create();
 
-        $this->assertSame('1', $this->sample($this->scrape()->getContent(), 'packages'));
+        $first = $this->sample($this->scrape()->getContent(), 'packages');
 
         Package::factory()->create();
 
-        $this->assertSame('1', $this->sample($this->scrape()->getContent(), 'packages'));
+        $second = $this->sample($this->scrape()->getContent(), 'packages');
+
+        $this->assertSame(['1', '1'], [$first, $second]);
 
         cache()->forget('metrics:exposition');
 

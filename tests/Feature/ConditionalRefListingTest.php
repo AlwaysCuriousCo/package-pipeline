@@ -153,13 +153,15 @@ class ConditionalRefListingTest extends TestCase
 
         app(PackageSynchronizer::class)->sync($package);
 
-        $this->assertSame(101, $package->versions()->count());
+        $afterFirstSync = $package->versions()->count();
 
         app(PackageSynchronizer::class)->sync($package);
 
+        $afterSecondSync = $package->versions()->count();
+
         // The second page was asked for again — conditionally — rather than
         // being forgotten with the body of the first.
-        $this->assertSame(101, $package->versions()->count());
+        $this->assertSame([101, 101], [$afterFirstSync, $afterSecondSync]);
 
         $revalidated = collect(Http::recorded())
             ->filter(fn (array $pair): bool => str_contains($pair[0]->url(), '/tags')

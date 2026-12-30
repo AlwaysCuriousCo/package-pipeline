@@ -66,8 +66,9 @@ class SourceTest extends TestCase
 
         $source = Source::factory()->create(['installation_id' => 42]);
 
-        $this->assertSame('ghs_installation', $source->accessToken());
-        $this->assertSame('ghs_installation', $source->accessToken());
+        $tokens = [$source->accessToken(), $source->accessToken()];
+
+        $this->assertSame(['ghs_installation', 'ghs_installation'], $tokens);
 
         // The second call came from the cache, so GitHub was only asked once.
         Http::assertSentCount(1);
